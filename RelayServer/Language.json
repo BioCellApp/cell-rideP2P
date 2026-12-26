@@ -1,0 +1,47 @@
+{
+  "zh-CN": {
+    "announcement": [
+      "欢迎使用「搭顺风车」",
+      "APP版本: ：：RideP2P.Global.const[VERSION]"
+    ],
+    "push_finish": {
+      "title": "行程已結束",
+      "body": "乘客已確認行程結束，請打開 App 查看"
+    },
+    "push_ride": {
+      "title": "附近有乘客叫车！",
+      "pre": "从 ",
+      "mid": " 到 "
+    }
+  },
+  "zh-TW": {
+    "announcement": [
+      "歡迎使用「搭順風車」",
+      "APP版號: ：：RideP2P.Global.const[VERSION]"
+    ],
+    "push_finish": {
+      "title": "行程已結束",
+      "body": "乘客已確認行程結束，請打開 App 查看"
+    },
+    "push_ride": {
+      "title": "附近有乘客叫車！",
+      "pre": "從 ",
+      "mid": " 到 "
+    }
+  },
+  "en-US": {
+    "announcement": [
+      "Welcome to RideP2P",
+      "APP Version: ：：RideP2P.Global.const[VERSION]"
+    ],
+    "push_finish": {
+      "title": "Trip finished",
+      "body": "Passenger confirmed trip completion. Open the app to review."
+    },
+    "push_ride": {
+      "title": "New ride request nearby!",
+      "pre": "From ",
+      "mid": " to "
+    }
+  }
+}

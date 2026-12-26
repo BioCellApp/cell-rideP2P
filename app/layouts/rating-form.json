@@ -1,0 +1,32 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "component": "Section",
+      "subcomponent": "div",
+      "items": [
+        {
+          "id": "driver_rating_stars",
+          "component": "v-rating",
+          "length": 5,
+          "value": "::DriverScore",
+          "label": "::RideP2P.Language[::Language][label_driver_rating]"
+        },
+        {
+          "id": "driver_feedback_input",
+          "component": "v-textarea",
+          "hint": "::RideP2P.Language[::Language][placeholder_enter_feedback]",
+          "value": "::DriverFeedback"
+        },
+        {
+          "component": "SoftButton",
+          "content": "::RideP2P.Language[::Language][submit]",
+          "id": "SubmitRatingButton"
+        }
+      ]
+    }
+  ],
+  "bottomSheetItems": []
+}

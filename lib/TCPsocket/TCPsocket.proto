@@ -1,0 +1,87 @@
+syntax = "proto3";
+package TCPsocket;
+
+// server only - begin
+message Start
+{
+	int32 port = 1;
+	string cert_filename = 2;
+	string key_filename = 3;
+	int32 header_size = 4;					// If ProtoEvent, set to 0 (i.e. leave it empty). If RawEvent, set to the size of RawEvent.header
+	map<string,uint64> protocol = 5;		// for RawEvent only,
+}
+
+message Stop
+{
+}
+
+message NewConnection
+{
+	uint64 id = 1;
+	int32 header_size = 2;
+}
+
+message Service
+{
+	message Config
+	{
+		uint64 id = 1;
+		int32 header_size = 2;
+	}
+
+	message ConnectionClosed
+	{
+		string uuid = 1;
+	}
+}
+// server only - end
+
+// client only - begin
+message Connect
+{
+	string address = 1;
+	int32 port = 2;
+	int32 header_size = 3;				// If ProtoEvent, set to 0 (i.e. leave it empty). If RawEvent, set to the size of RawEvent.header
+	map<string,uint64> protocol = 4;	// for RawEvent only,
+	int32 timeout_ms = 5;				// Connect timeout in ms; 0 (or unset) keeps the original blocking behaviour
+	message Result
+	{
+	}
+	message Error
+	{
+		int32  code		= 1;
+		string message	= 2;
+	}
+}
+
+message Disconnect
+{
+}
+
+message StartReceive
+{
+}
+// client only - end
+
+message ProtoHeader
+{
+	fixed32 size = 1;
+}
+
+message ProtoEvent
+{
+	string name = 1;
+	bytes payload = 2;
+}
+
+message RawEvent
+{
+	bytes header	= 1;
+	bytes content	= 2;
+}
+
+message RawEventReceived
+{
+	RawEvent payload	= 1;
+}
+

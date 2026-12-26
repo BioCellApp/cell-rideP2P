@@ -1,0 +1,29 @@
+syntax = "proto3";
+package Voiceprint;
+
+message Init {
+    string model_path = 1;
+}
+
+message Extract {
+    repeated float audio_data = 1;
+    string target = 2;
+    string err_message = 3;
+    string done_message = 4;
+}
+
+message VAD {
+    repeated float audio_data = 1;
+    string target = 2;
+    string err_message = 3;
+    string done_message = 4;
+}
+
+message Match {
+    repeated double reference_embedding = 1; // Registered voiceprint from Voiceprint.Extract (repeated double); no raw audio is passed in.
+    repeated float target_audio_data = 2;    // Live recording (raw PCM) captured for this match.
+    string target_model_name = 3; // Datamodel root receiving score/is_match/match_percent.
+    string err_message = 4;
+    string done_message = 5;
+    float similarity_threshold = 6;
+}

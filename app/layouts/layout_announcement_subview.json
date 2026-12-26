@@ -1,0 +1,33 @@
+{
+    "layout": [
+        {
+            "id": "app_main_container",
+            "items": [
+                {
+                    "id": "app_top_bar",
+                    "items": [
+                        {
+                            "id": "announcement_marquee",
+                            "component": "Marquee",
+                            "cols": 9,
+                            "style": "pointer-events: auto; border-radius: 18px; padding: 4px 12px; background-color: rgba(0,0,0,0.25); overflow: hidden; height: 34px; line-height: 34px; font-size: 0.85rem; color: #90A4AE; white-space: nowrap;",
+                            "items": "::(::RideP2P.UIState.announcementList)",
+                            "marquee": {
+                                "vertical": true,
+                                "duration": 36,
+                                "divider": true,
+                                "clone": true,
+                                "loop": 0,
+                                "pauseOnHover": true,
+                                "pauseOnClick": true,
+                                "wordWrap": true,
+                                "animateOnOverflowOnly": true,
+                                "smooth": true
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

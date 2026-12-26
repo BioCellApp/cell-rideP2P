@@ -1,0 +1,5 @@
+#!/bin/bash
+pushd .
+cd ../bin
+./ConsoleApp RelayServer/RelayServer.scxml 
+popd

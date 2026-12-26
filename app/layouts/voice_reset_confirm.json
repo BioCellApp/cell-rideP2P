@@ -1,0 +1,33 @@
+{
+    "component": "Section",
+    "subcomponent": "div",
+    "style": "display: flex; flex-direction: column; gap: 18px;",
+    "items": [
+        {
+            "component": "div",
+            "style": "font-size: 1.05rem; font-weight: 600; color: rgba(255,255,255,0.95); text-align: center; line-height: 1.5;",
+            "content": "::RideP2P.Language[::Language][register_voice_reset_confirm]"
+        },
+        {
+            "component": "Section",
+            "subcomponent": "div",
+            "style": "display: flex; gap: 12px;",
+            "items": [
+                {
+                    "id": "cancel_voice_reset_btn",
+                    "component": "v-btn",
+                    "color": "secondary",
+                    "style": "flex: 1; font-weight: 600; text-transform: none; letter-spacing: 0.5px;",
+                    "content": "::RideP2P.Language[::Language][common_cancel]"
+                },
+                {
+                    "id": "confirm_voice_reset_btn",
+                    "component": "v-btn",
+                    "color": "error",
+                    "style": "flex: 1; font-weight: 600; text-transform: none; letter-spacing: 0.5px;",
+                    "content": "::RideP2P.Language[::Language][common_confirm]"
+                }
+            ]
+        }
+    ]
+}

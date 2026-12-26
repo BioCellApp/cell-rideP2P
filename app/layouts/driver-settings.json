@@ -1,0 +1,174 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "driver_settings_page",
+      "component": "Card",
+      "style": "padding: 20px; min-height: 100vh; display: flex; flex-direction: column; gap: 16px;",
+      "items": [
+        {
+          "id": "header",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; align-items: center; gap: 16px; margin-bottom: 24px;",
+          "items": [
+            {
+              "id": "btn_back_driver_settings",
+              "component": "IconButton",
+              "iconized": true,
+              "icon": "mdi-arrow-left",
+              "label": "",
+              "size": "24",
+              "color2": "white",
+              "width": "48",
+              "height": "48",
+              "style": "color: white; border: 1px solid #5a6b64;"
+            },
+            {
+              "component": "h1",
+              "class": "text-gradient",
+              "style": "font-size: 1.5rem; font-weight: bold; margin: 0;",
+              "content": "::RideP2P.Language[::Language][driver_settings_title]"
+            }
+          ]
+        },
+        {
+          "id": "basic_settings_section",
+          "component": "Card",
+          "style": "background: rgba(255,255,255,0.05); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "id": "radar_range_group",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px;",
+              "items": [
+                {
+                  "id": "radar_range_input",
+                  "component": "v-text-field",
+                  "label": "::DriverSettings.radarLabel",
+                  "value": "::DriverSettings.radarRangeInput",
+                  "type": "number",
+                  "outlined": true,
+                  "dense": true,
+                  "backgroundColor": "rgba(255,255,255,0.02)",
+                  "color": "primary",
+                  "style": "margin-bottom: 8px;"
+                }
+              ]
+            },
+            {
+              "id": "price_per_km_group",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px;",
+              "items": [
+                {
+                  "id": "price_per_km_input",
+                  "component": "v-text-field",
+                  "label": "::DriverSettings.priceLabel",
+                  "value": "::DriverSettings.priceInput",
+                  "type": "number",
+                  "outlined": true,
+                  "dense": true,
+                  "backgroundColor": "rgba(255,255,255,0.02)",
+                  "color": "primary"
+                }
+              ]
+            },
+            {
+              "id": "base_fare_group",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px;",
+              "items": [
+                {
+                  "id": "base_fare_input",
+                  "component": "v-text-field",
+                  "label": "::RideP2P.Language[::Language][driver_settings_base_fare]",
+                  "value": "::DriverSettings.baseFare",
+                  "type": "number",
+                  "outlined": true,
+                  "dense": true,
+                  "backgroundColor": "rgba(255,255,255,0.02)",
+                  "color": "primary"
+                }
+              ]
+            },
+            {
+              "id": "trust_discount_group",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px; display: flex; align-items: center; gap: 8px;",
+              "items": [
+                {
+                  "id": "trust_discount_input",
+                  "component": "v-text-field",
+                  "label": "::RideP2P.Language[::Language][driver_settings_trust_discount]",
+                  "value": "::DriverSettings.trustDiscount",
+                  "type": "number",
+                  "min": 0,
+                  "max": 100,
+                  "outlined": true,
+                  "dense": true,
+                  "backgroundColor": "rgba(255,255,255,0.02)",
+                  "color": "primary",
+                  "style": "flex: 1;"
+                },
+                {
+                  "id": "trust_discount_unit",
+                  "component": "span",
+                  "content": "%",
+                  "style": "font-size: 1rem; color: rgba(255,255,255,0.7);"
+                }
+              ]
+            },
+            {
+              "id": "history_limit_group",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px;",
+              "items": [
+                {
+                  "id": "history_limit_input",
+                  "component": "v-text-field",
+                  "label": "::RideP2P.Language[::Language][driver_settings_history_limit]",
+                  "value": "::DriverSettings.orderHistoryLimit",
+                  "type": "number",
+                  "outlined": true,
+                  "dense": true,
+                  "backgroundColor": "rgba(255,255,255,0.02)",
+                  "color": "primary"
+                }
+              ]
+            },
+            {
+              "id": "save_settings_button",
+              "component": "v-btn",
+              "content": "::RideP2P.Language[::Language][driver_save_settings]",
+              "color": "primary",
+              "style": "width: 100%; height: 48px; font-size: 1rem; letter-spacing: 1px; margin-bottom: 16px;"
+            },
+            {
+              "id": "vehicle_management_entry_btn",
+              "component": "v-btn",
+              "content": "::RideP2P.Language[::Language][vehicle_management_title]",
+              "color": "secondary",
+              "style": "width: 100%; height: 48px; font-size: 1rem; letter-spacing: 1px;"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Card",
+      "functionName": "handleClick",
+      "functionValue": "js/driver-settings_handleClick.js"
+    }
+  ]
+}

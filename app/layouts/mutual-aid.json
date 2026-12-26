@@ -1,0 +1,99 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "mutual_aid_container",
+      "component": "Card",
+      "class": "mutual-aid-container",
+      "style": "padding: 20px; min-height: 100vh; display: flex; flex-direction: column; gap: 16px;",
+      "items": [
+        {
+          "id": "page_header",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; align-items: center; gap: 16px; margin-bottom: 8px;",
+          "items": [
+            {
+              "id": "btn_back",
+              "component": "IconButton",
+              "iconized": true,
+              "icon": "mdi-arrow-left",
+              "style": "font-size: 1.5rem; color: white;"
+            },
+            {
+              "id": "page_title",
+              "component": "h1",
+              "class": "text-gradient",
+              "style": "font-size: 1.5rem; margin: 0;",
+              "content": "::RideP2P.Language[::Language][mutual_aid_title]"
+            }
+          ]
+        },
+        {
+          "id": "info_section",
+          "component": "Card",
+          "class": "info-section glass-panel",
+          "style": "padding: 30px 20px; text-align: center;",
+          "items": [
+            {
+              "component": "div",
+              "style": "font-size: 4rem; margin-bottom: 16px;",
+              "content": "🛡️"
+            },
+            {
+              "component": "p",
+              "class": "desc",
+              "style": "color: var(--color-text-muted); line-height: 1.6; margin-bottom: 30px;",
+              "content": "::RideP2P.Language[::Language][mutual_aid_desc]"
+            },
+            {
+              "component": "Card",
+              "class": "how-to-box",
+              "style": "text-align: left; background: rgba(255, 255, 255, 0.03); padding: 20px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.05);",
+              "items": [
+                {
+                  "component": "h4",
+                  "style": "color: var(--color-primary); margin-bottom: 12px;",
+                  "content": "::RideP2P.Language[::Language][faq_how_to_use_title]"
+                },
+                {
+                  "component": "Section",
+                  "subcomponent": "ol",
+                  "style": "padding-left: 20px; color: #eee;",
+                  "items": [
+                    {
+                      "component": "li",
+                      "style": "margin-bottom: 8px; font-size: 0.9rem;",
+                      "content": "::RideP2P.Language[::Language][mutual_aid_step1]"
+                    },
+                    {
+                      "component": "li",
+                      "style": "margin-bottom: 8px; font-size: 0.9rem;",
+                      "content": "::RideP2P.Language[::Language][mutual_aid_step2]"
+                    },
+                    {
+                      "component": "li",
+                      "style": "margin-bottom: 8px; font-size: 0.9rem;",
+                      "content": "::RideP2P.Language[::Language][mutual_aid_step3]"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "btn_start_mutual_aid",
+              "component": "v-btn",
+              "class": "btn-primary",
+              "style": "width: 100%; margin-top: 24px; background: var(--color-primary); color: #000; border: none; padding: 14px 24px; border-radius: 20px; font-size: 1.05rem; font-weight: 700;",
+              "content": "::RideP2P.Language[::Language][mutual_aid_btn_start]"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "methodList": []
+}

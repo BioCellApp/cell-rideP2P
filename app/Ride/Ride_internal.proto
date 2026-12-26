@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package Ride.Internal;
+
+message Coords {
+    double latitude = 1;
+    double longitude = 2;
+}
+
+message UploadPhoto {
+    string filename = 1;
+    string type = 2;
+    bytes data = 3;
+    string position = 4;
+    string blobURL = 5;
+    string dataUrl = 6;
+}
+
+message RideQuery {
+    string from_address = 1;
+    Coords from_coords = 2;
+    Coords to_coords = 3;
+}
+
+message RideRequest {
+    string request_id = 1;
+    string from_address = 2;
+    string to_address = 3;
+    Coords from_coords = 4;
+    Coords to_coords = 5;
+    string remark = 6;
+}
+
+message UpdateSleepProfile {
+    string mode = 1; // 'foreground' | 'hybrid'
+    double latitude = 2;
+    double longitude = 3;
+    double radar_range = 4;
+    string jpush_id = 5;
+    bool is_driver = 6;
+    double base_fare = 7;
+    double price_per_km = 8;
+    double trust_discount = 9;
+    int32 driver_credit = 10;
+    double accuracy = 11;   // NEW: meters
+    string apns_token = 12; // iOS APNs device token (empty when unavailable)
+}
+
+message SetActiveVehicle {
+    string uuid = 1;
+}
+
+message DeleteVehicle {
+    string uuid = 1;
+}
+
+message GpsControl {
+}   // NEW: kernel->JS GPS start trigger (no fields)
+
+message PushPermission {
+}   // kernel->JS: enter dispatch mode, request push permission and register token (no fields)
+
+message PushToken {
+    string token = 1; // APNs device token uploaded by client after registration
+}
+
+message PushTapGotoOrders {
+}   // JS->kernel: notify click (real or debug) back to orders page (no fields)
+
+message VoiceExtractRequest {
+    repeated float audio_data = 1;
+    string target = 2; // Not used currently but reserved
+}
+
+// Passenger-side boarding voice sample. The kernel VAD-checks it and matches it
+// against the locally stored identity template (product_spec §7.2).
+message VoiceBoardRequest {
+    repeated float audio_data = 1;
+}
+
+message BarcodeDecodeRequest {
+    string image_b64 = 1; // JPEG frame, pure base64 (no data URL prefix)
+}
+
+// --- Voice Model Download Flow ---
+
+message CheckModels {
+}
+
+message DownloadModels {
+}
+
+message ModelDownloadProgress {
+    int32 progress = 1;
+    string status = 2;
+}
+
+message ModelsReady {
+}
+
+message ModelsNotReady {
+}
+
+message GetActiveOrders {
+    double latitude = 1;
+    double longitude = 2;
+    double radar_range = 3;
+}
+
+message CreditChanged {
+    double credit_delta = 1;
+    string counterparty_id = 2;
+    string request_id = 3;
+    string counterparty_sig = 4; // Base64 Ed25519 receipt sig (settlements only; empty for penalties)
+}
+
+// Empty event sent by the Android hardware back key bridge (MainActivity).
+message HardwareBack {
+}
+
+message PenaltyReceipt {
+    string subject_peer_id = 1;
+    string request_id = 2;
+    string reason = 3;
+    string evidence_hash = 4;
+    int64 occurred_at_ms = 5;
+}
+
+// Kernel -> client AdMob control (screen banner sync / interstitial trigger).
+message AdControl {
+    string screen = 1;    // Current UIDispatcher.currentScreen
+    string action = 2;    // "screen" | "interstitial"
+    string placement = 3; // "trip_finished" | "guest_expired" | ""
+}
+

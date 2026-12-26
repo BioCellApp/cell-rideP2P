@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+    xmlns:ears="http://antigravity.ai/ears"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+    xmlns:cell="http://antigravity.ai/cell" version="1.0" name="Storage" binding="early" initial="StorageInit">
+    <cell:editorinfo viewport="247.84;-96.46;0.9803"/>
+    <state id="StorageInit" initial="LoadModules">
+        <cell:editorinfo geometry="150.00;150.00;-20;-20;344;516"/>
+        <state id="LoadModules">
+            <cell:editorinfo geometry="62.00;70.00;-20;-20;220;70"/>
+            <onentry>
+                <script>Bio.Chromosome.AddProto({"filename":"./Storage.proto"})</script>
+                <script>Bio.Cell.NewRNA({"name":"SQLite"})</script>
+            </onentry>
+            <transition target="Idle" type="external"/>
+        </state>
+        <state id="Idle">
+            <cell:editorinfo geometry="40.00;160.00;-20;-20;264;316"/>
+
+            <transition event="Storage.InitDB">
+                <assign location="db_path" expr="::Storage.InitDB.db_path"/>
+                <assign location="db_secret" expr="::Storage.InitDB.db_secret"/>
+                <script>SQLite.Open({"path":"::db_path", "key":"::db_secret"})</script>
+                <script>SQLite.Execute({"sql": "PRAGMA busy_timeout=5000;", "target": "Temp.busy_timeout_result"})</script>
+                <assign location="db_opened" expr="true"/>
+                <send event="Storage.InitDB.Result">
+                    <param name="success" expr="::return.SQLite.Open"/>
+                </send>
+            </transition>
+
+            <transition event="Storage.CallStoredProc">
+                <if cond="::db_opened != true">
+                    <if cond="'::db_path' == ''">
+                        <assign location="db_path" expr="../data/relay_server.db"/>
+                    </if>
+                    <if cond="'::db_secret' == ''">
+                        <assign location="db_secret" expr="relay_secret"/>
+                    </if>
+                    <script>SQLite.Open({"path":"::db_path", "key":"::db_secret"})</script>
+                <script>SQLite.Execute({"sql": "PRAGMA busy_timeout=5000;", "target": "Temp.busy_timeout_result"})</script>
+                    <assign location="db_opened" expr="true"/>
+                </if>
+                <script>SQLite.CallStoredProc({"show_result": "::Storage.CallStoredProc.show_result", "name": "::Storage.CallStoredProc.spName", "target": "::Storage.CallStoredProc.target", "callback_message": "::Storage.CallStoredProc.callback_message", "done_message": "::Storage.CallStoredProc.done_message", "err_message": "::Storage.CallStoredProc.err_message"})</script>
+            </transition>
+
+            <transition event="Storage.Execute">
+                <if cond="::db_opened != true">
+                    <if cond="'::db_path' == ''">
+                        <assign location="db_path" expr="../data/relay_server.db"/>
+                    </if>
+                    <if cond="'::db_secret' == ''">
+                        <assign location="db_secret" expr="relay_secret"/>
+                    </if>
+                    <script>SQLite.Open({"path":"::db_path", "key":"::db_secret"})</script>
+                <script>SQLite.Execute({"sql": "PRAGMA busy_timeout=5000;", "target": "Temp.busy_timeout_result"})</script>
+                    <assign location="db_opened" expr="true"/>
+                </if>
+                <script>SQLite.Execute({"show_result": "::Storage.Execute.show_result", "sql": "::Storage.Execute.sql", "target": "::Storage.Execute.target", "callback_message": "::Storage.Execute.callback_message", "done_message": "::Storage.Execute.done_message"})</script>
+            </transition>
+
+            <transition event="Storage.CreateStoredProc">
+                <if cond="::db_opened != true">
+                    <if cond="'::db_path' == ''">
+                        <assign location="db_path" expr="../data/relay_server.db"/>
+                    </if>
+                    <if cond="'::db_secret' == ''">
+                        <assign location="db_secret" expr="relay_secret"/>
+                    </if>
+                    <script>SQLite.Open({"path":"::db_path", "key":"::db_secret"})</script>
+                <script>SQLite.Execute({"sql": "PRAGMA busy_timeout=5000;", "target": "Temp.busy_timeout_result"})</script>
+                    <assign location="db_opened" expr="true"/>
+                </if>
+                <script>SQLite.CreateStoredProc({"show_result": "::Storage.CreateStoredProc.show_result", "name": "::Storage.CreateStoredProc.name", "full_script": "::Storage.CreateStoredProc.full_script", "param_list": "::Storage.CreateStoredProc.param_list", "done_message": "::Storage.CreateStoredProc.done_message", "err_message": "::Storage.CreateStoredProc.err_message"})</script>
+            </transition>
+
+        </state>
+
+        <transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+    </state>
+    <final id="Final_1"/>
+</scxml>

@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early" name="P2PNetwork" initial="Init">
+
+    <!--
+        P2PNetwork Module — E2EE Key Exchange + Secure Messaging
+        
+        RelayEnvelope protocol:
+        - msg_type=1: KeyExchange.Init (plaintext)
+        - msg_type=2: KeyExchange.Response (plaintext)
+        - msg_type=3: Encrypted app message (AES-256-GCM), payload_type identifies the app message
+        
+        All messages wrapped in RelayEnvelope before sending via Relay.SendCiphertext.
+        Receiver decomposes RelayEnvelope and routes by msg_type.
+        
+        Parent must set P2PNetwork.peer_id before Handshake.Start.
+    -->
+
+    <state id="Init">
+        <onentry>
+            <log label="P2PNetwork" expr="Init: Loading modules..."/>
+            <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"P2PNetwork.proto"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"../../lib/Relay/Relay.proto"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"../../app/Ride/Ride_internal.proto"})</script>
+        </onentry>
+        <transition type="external" cond="::return.Bio.Cell.NewRNA" target="Idle"/>
+    </state>
+
+    <state id="Idle">
+        <onentry>
+            <log label="P2PNetwork" expr="Idle: Ready!"/>
+            <assign location="P2PNetwork.ConnectedPeers" expr="[]"/>
+            <send event="P2PNetwork.Ready"/>
+        </onentry>
+
+        <!-- Key Management -->
+        <transition type="internal" event="P2PNetwork.SetKey">
+            <assign location="Temp.setkey_peer" expr="::P2PNetwork.SetKey.peer_id"/>
+            <assign location="Temp.setkey_key" expr="::P2PNetwork.SetKey.aes_key"/>
+            <assign location="P2PNetwork.SessionKeys.::('::Temp.setkey_peer')" expr="::Temp.setkey_key"/>
+            <!-- Track connected peer for broadcast iteration -->
+            <assign location="P2PNetwork.ConnectedPeers[]" expr="::Temp.setkey_peer"/>
+        </transition>
+
+
+        <!-- ==========================================
+             Handshake: Initiate key exchange (Initiator)
+             ========================================== -->
+        <transition type="internal" event="P2PNetwork.Handshake.Start">
+            <log label="P2PNetwork" expr="Initiating handshake with ::P2PNetwork.Handshake.Start.target_id"/>
+
+            <!-- Generate ephemeral X25519 keypair -->
+            <script>Bio.Chromosome.GenerateUUID({"target_model_name":"Temp.ephemeral_privkey"})</script>
+            <script>Bio.Chromosome.ReplaceString({"target_model_name":"Temp.ephemeral_privkey", "source_model_name":"Temp.ephemeral_privkey", "to_be_replaced":"-", "replace_with":""})</script>
+            <script>Converter.Push({"type": "X25519", "key_model": "Temp.ephemeral_privkey", "model_list": [{"target": "P2PNetwork.KeyExchange.Init.public_key"}]})</script>
+
+            <!-- Store pending handshake for later retrieval when Response arrives -->
+            <assign location="P2PNetwork.Handshakes.::('::P2PNetwork.Handshake.Start.target_id')" expr="::Temp.ephemeral_privkey"/>
+            <script>Converter.Push({"type": "ASCII_HEX", "model_list": [{"src": "P2PNetwork.Handshakes.::('::P2PNetwork.Handshake.Start.target_id')", "target": "test_value"}]})</script>
+            <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [P2PNetwork.Handshake.Start] Handshakes.::('::P2PNetwork.Handshake.Start.target_id')=::test_value"/>
+
+            <!-- Compose KeyExchange.Init -->
+            <assign location="P2PNetwork.KeyExchange.Init.sender_id" expr="::P2PNetwork.peer_id"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "P2PNetwork.KeyExchange.Init", "target_model_name": "Temp.kex_payload"})</script>
+
+            <!-- Wrap in RelayEnvelope (msg_type=1: KeyExchange.Init) -->
+            <assign location="Relay.RelayEnvelope.msg_type" expr="1"/>
+            <assign location="Relay.RelayEnvelope.data" expr="::Temp.kex_payload"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Temp.envelope_bytes"})</script>
+
+            <!-- Send via Relay -->
+            <assign location="Relay.C2S.CiphertextForward.sender" expr="::P2PNetwork.peer_id"/>
+            <assign location="Relay.C2S.CiphertextForward.target" expr="::P2PNetwork.Handshake.Start.target_id"/>
+            <assign location="Relay.C2S.CiphertextForward.iv" expr=""/>
+            <!-- Serialize directly into C2S payload to bypass <param> binary truncation -->
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Relay.C2S.CiphertextForward.payload"})</script>
+            <send event="Relay.C2S.CiphertextForward"/>
+        </transition>
+
+        <!-- ==========================================
+             Receiver: Handle all incoming relay messages
+             Decompose RelayEnvelope → route by msg_type
+             ========================================== -->
+        <!-- ==========================================
+             GPS / Sleep profile: convert App-level event to Relay C2S message
+             Native → App Server: Ride.Internal.UpdateSleepProfile
+             App Server → Relay Server: Relay.C2S.UpdateSleepProfile
+             ========================================== -->
+        <transition type="internal" event="Ride.Internal.UpdateSleepProfile">
+            <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [GPS] role=::RideP2P.User.role lat=::Ride.Internal.UpdateSleepProfile.latitude lng=::Ride.Internal.UpdateSleepProfile.longitude DEBUG payloadBase=::Ride.Internal.UpdateSleepProfile.base_fare payloadRadar=::Ride.Internal.UpdateSleepProfile.radar_range modelBase=::RideP2P.User.base_fare modelRadar=::RideP2P.User.max_pickup_range modelPrice=::RideP2P.User.price_per_km"/>
+            <!-- Native sends location only; is_driver/radar_range fall back to SCXML model when absent -->
+            <assign location="Relay.C2S.UpdateSleepProfile.mode" expr="::Ride.Internal.UpdateSleepProfile.mode"/>
+            <if cond="::Ride.Internal.UpdateSleepProfile.latitude != 0">
+                <assign location="Relay.C2S.UpdateSleepProfile.latitude" expr="::Ride.Internal.UpdateSleepProfile.latitude"/>
+                <assign location="Relay.C2S.UpdateSleepProfile.longitude" expr="::Ride.Internal.UpdateSleepProfile.longitude"/>
+            <else/>
+                <if cond="::RideRequest.currentLat != 0">
+                    <assign location="Relay.C2S.UpdateSleepProfile.latitude" expr="::RideRequest.currentLat"/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.longitude" expr="::RideRequest.currentLng"/>
+                <else/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.latitude" expr="0"/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.longitude" expr="0"/>
+                </if>
+            </if>
+            <if cond="::Ride.Internal.UpdateSleepProfile.is_driver == true || ::RideP2P.User.role == 'driver'">
+                <assign location="Relay.C2S.UpdateSleepProfile.is_driver" expr="1"/>
+                <if cond="::Ride.Internal.UpdateSleepProfile.radar_range > 0">
+                    <assign location="Relay.C2S.UpdateSleepProfile.radar_range" expr="::Ride.Internal.UpdateSleepProfile.radar_range"/>
+                <else/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.radar_range" expr="::RideP2P.User.max_pickup_range"/>
+                </if>
+                <if cond="::Ride.Internal.UpdateSleepProfile.base_fare > 0">
+                    <assign location="Relay.C2S.UpdateSleepProfile.base_fare" expr="::Ride.Internal.UpdateSleepProfile.base_fare"/>
+                <else/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.base_fare" expr="::RideP2P.User.base_fare"/>
+                </if>
+                <if cond="::Ride.Internal.UpdateSleepProfile.price_per_km > 0">
+                    <assign location="Relay.C2S.UpdateSleepProfile.price_per_km" expr="::Ride.Internal.UpdateSleepProfile.price_per_km"/>
+                <else/>
+                    <assign location="Relay.C2S.UpdateSleepProfile.price_per_km" expr="::RideP2P.User.price_per_km"/>
+                </if>
+                <assign location="Relay.C2S.UpdateSleepProfile.trust_discount" expr="::RideP2P.User.trust_discount"/>
+            <else/>
+                <!-- Passenger: all driver-specific rates and range strictly forced to 0 -->
+                <assign location="Relay.C2S.UpdateSleepProfile.is_driver" expr="0"/>
+                <assign location="Relay.C2S.UpdateSleepProfile.radar_range" expr="0"/>
+                <assign location="Relay.C2S.UpdateSleepProfile.base_fare" expr="0"/>
+                <assign location="Relay.C2S.UpdateSleepProfile.price_per_km" expr="0"/>
+                <assign location="Relay.C2S.UpdateSleepProfile.trust_discount" expr="0"/>
+            </if>
+            <assign location="Relay.C2S.UpdateSleepProfile.driver_credit" expr="::RideP2P.User.credit"/>
+            <!-- APNs device token rides along when present; falls back to stored model -->
+            <if cond="'::Ride.Internal.UpdateSleepProfile.apns_token' != ''">
+                <assign location="Relay.C2S.UpdateSleepProfile.apns_token" expr="::Ride.Internal.UpdateSleepProfile.apns_token"/>
+            <else/>
+                <assign location="Relay.C2S.UpdateSleepProfile.apns_token" expr="::RideP2P.Device.apns_token"/>
+            </if>
+            <log label="P2P_DBG" expr="[P2PNetwork] dispatching Relay.C2S.UpdateSleepProfile: role= ::RideP2P.User.role  is_driver= ::Relay.C2S.UpdateSleepProfile.is_driver  lat= ::Relay.C2S.UpdateSleepProfile.latitude  peer= ::P2PNetwork.peer_id"/>
+            <send event="Relay.C2S.UpdateSleepProfile"/>
+        </transition>
+
+        <!-- APNs token upload: stash for future sleep-profile reports -->
+        <transition type="internal" event="Ride.Internal.PushToken">
+            <assign location="RideP2P.Device.apns_token" expr="::Ride.Internal.PushToken.token"/>
+        </transition>
+
+        <transition type="internal" event="Relay.S2C.CiphertextForward">
+            <!-- Decompose RelayEnvelope from payload -->
+            <script>Bio.Chromosome.DecomposeMessage({"message_name": "Relay.RelayEnvelope", "payload": "::Relay.S2C.CiphertextForward.payload"})</script>
+
+        <!-- msg_type=1: KeyExchange.Init (plaintext) -->
+            <if cond="::Relay.RelayEnvelope.msg_type == 1">
+                <log label="P2PNetwork" expr="Received KeyExchange.Init"/>
+
+                <!-- Decompose inner message -->
+                <script>Bio.Chromosome.DecomposeMessage({"message_name": "P2PNetwork.KeyExchange.Init", "payload": "::Relay.RelayEnvelope.data"})</script>
+
+                <!-- Generate our ephemeral keypair -->
+                <script>Bio.Chromosome.GenerateUUID({"target_model_name":"Temp.ephemeral_privkey"})</script>
+                <script>Bio.Chromosome.ReplaceString({"target_model_name":"Temp.ephemeral_privkey", "source_model_name":"Temp.ephemeral_privkey", "to_be_replaced":"-", "replace_with":""})</script>
+                <script>Converter.Push({"type": "X25519", "key_model": "Temp.ephemeral_privkey", "model_list": [{"target": "P2PNetwork.KeyExchange.Response.public_key"}]})</script>
+
+                <!-- Derive shared secret: ECDH(our_privkey, their_pubkey) -->
+                <script>Converter.Push({"type": "X25519", "key_model": "Temp.ephemeral_privkey", "seed_model": "P2PNetwork.KeyExchange.Init.public_key", "model_list": [{"target": "Temp.shared_secret"}]})</script>
+
+                <assign location="P2PNetwork.SessionKeys.::('::P2PNetwork.KeyExchange.Init.sender_id')" expr="::Temp.shared_secret"/>
+                <assign location="P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Init.sender_id')" expr="::Temp.ephemeral_privkey"/>
+
+                <script>Converter.Push({"type": "ASCII_HEX", "model_list": [{"src": "P2PNetwork.SessionKeys.::('::P2PNetwork.KeyExchange.Init.sender_id')", "target": "test_value"},{"src": "P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Init.sender_id')", "target": "test_value2"}]})</script>
+                <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [INIT] peer=::P2PNetwork.KeyExchange.Init.sender_id SessionKey=::test_value, Handshakes=::test_value2"/>
+                <!-- Track connected peer for broadcast iteration -->
+                <assign location="P2PNetwork.ConnectedPeers[]" expr="::P2PNetwork.KeyExchange.Init.sender_id"/>
+
+                <!-- Compose KeyExchange.Response -->
+                <assign location="P2PNetwork.KeyExchange.Response.sender_id" expr="::P2PNetwork.peer_id"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "P2PNetwork.KeyExchange.Response", "target_model_name": "Temp.kex_response_payload"})</script>
+
+                <!-- Wrap in RelayEnvelope (msg_type=2: KeyExchange.Response) -->
+                <assign location="Relay.RelayEnvelope.msg_type" expr="2"/>
+                <assign location="Relay.RelayEnvelope.data" expr="::Temp.kex_response_payload"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Temp.envelope_bytes"})</script>
+
+                <!-- Send Response via Relay -->
+                <assign location="Relay.C2S.CiphertextForward.sender" expr="::P2PNetwork.peer_id"/>
+                <assign location="Relay.C2S.CiphertextForward.target" expr="::P2PNetwork.KeyExchange.Init.sender_id"/>
+                <assign location="Relay.C2S.CiphertextForward.iv" expr=""/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Relay.C2S.CiphertextForward.payload"})</script>
+                <send event="Relay.C2S.CiphertextForward"/>
+
+                <!-- Notify upper layer -->
+                <send event="P2PNetwork.KeyExchange.Complete">
+                    <param name="peer_id" expr="::P2PNetwork.KeyExchange.Init.sender_id"/>
+                </send>
+                <!-- Responder does not wait for KeyExchange.Response; do not keep a pending handshake. -->
+                <assign location="P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Init.sender_id')" expr=""/>
+            </if>
+
+            <!-- msg_type=2: KeyExchange.Response (plaintext) -->
+            <if cond="::Relay.RelayEnvelope.msg_type == 2">
+                <log label="P2PNetwork" expr="Received KeyExchange.Response"/>
+
+                <!-- Decompose inner message -->
+                <script>Bio.Chromosome.DecomposeMessage({"message_name": "P2PNetwork.KeyExchange.Response", "payload": "::Relay.RelayEnvelope.data"})</script>
+
+                <!-- Guard: skip if sender_id is our own peer_id (relay echo of our own Response) -->
+                <if cond="::P2PNetwork.KeyExchange.Response.sender_id != ::P2PNetwork.peer_id">
+
+                    <!-- Retrieve our pending ephemeral privkey -->
+                    <assign location="Temp.my_privkey" expr="::P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Response.sender_id')"/>
+
+                    <!-- Derive shared secret: ECDH(our_privkey, their_pubkey) -->
+                    <script>Converter.Push({"type": "X25519", "key_model": "Temp.my_privkey", "seed_model": "P2PNetwork.KeyExchange.Response.public_key", "model_list": [{"target": "Temp.shared_secret"}]})</script>
+                    <assign location="P2PNetwork.SessionKeys.::('::P2PNetwork.KeyExchange.Response.sender_id')" expr="::Temp.shared_secret"/>
+
+                    <script>Converter.Push({"type": "ASCII_HEX", "model_list": [{"src": "P2PNetwork.SessionKeys.::('::P2PNetwork.KeyExchange.Response.sender_id')", "target": "test_value"},{"src": "P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Response.sender_id')", "target": "test_value2"}]})</script>
+                    <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [Relay.S2C.CiphertextForward(type: KeyExchange.Response)] peer=::P2PNetwork.KeyExchange.Response.sender_id SessionKey=::test_value, Handshakes=::test_value2"/>
+
+                    <!-- Track connected peer for broadcast iteration -->
+                    <assign location="P2PNetwork.ConnectedPeers[]" expr="::P2PNetwork.KeyExchange.Response.sender_id"/>
+
+                    <!-- Clean up pending handshake -->
+                    <assign location="P2PNetwork.Handshakes.::('::P2PNetwork.KeyExchange.Response.sender_id')" expr=""/>
+                    <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [Relay.S2C.CiphertextForward(type: KeyExchange.Response)] Handshakes.::('::P2PNetwork.KeyExchange.Response.sender_id') is cleared"/>
+
+                    <log label="P2PNetwork" expr="Handshake complete with ::P2PNetwork.KeyExchange.Response.sender_id"/>
+                    <send event="P2PNetwork.KeyExchange.Complete">
+                        <param name="peer_id" expr="::P2PNetwork.KeyExchange.Response.sender_id"/>
+                    </send>
+                </if>                <!-- end: own peer_id guard -->
+
+            </if>
+
+            <!-- msg_type=3: Encrypted app message (AES-256-GCM) -->
+            <if cond="::Relay.RelayEnvelope.msg_type == 3">
+                <assign location="Temp.aes_key" expr="::P2PNetwork.SessionKeys.::('::Relay.S2C.CiphertextForward.sender')"/>
+                <assign location="Temp.payload_type" expr="::Relay.RelayEnvelope.payload_type"/>
+
+                <script>Converter.Push({"type": "ASCII_HEX", "model_list": [{"src": "P2PNetwork.SessionKeys.::('::Relay.S2C.CiphertextForward.sender')", "target": "test_value"}]})</script>
+                <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [DECRYPT] sender=::Relay.S2C.CiphertextForward.sender SK=::test_value"/>
+                <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [DECRYPT] target=::Relay.S2C.CiphertextForward.target"/>
+
+                <if cond="::Temp.aes_key[].length &gt; 0">
+                    <assign location="Temp.iv" expr="::Relay.S2C.CiphertextForward.iv"/>
+                    <log label="P2PNetwork" expr="[DECRYPT] ciphertext size=::Relay.RelayEnvelope.data[].length key_size=::Temp.aes_key[].length iv=::Temp.iv"/>
+                    <script>Converter.Pull({"type": "AES_256_GCM", "model_list": [{"src": "Relay.RelayEnvelope.data", "target": "Temp.decrypted_text"}], "key_model": "Temp.aes_key", "seed_model": "Temp.iv"})</script>
+                    <log label="P2PNetwork" expr="[DECRYPT] decrypted size=::Temp.decrypted_text[].length"/>
+                    <log label="P2PNetwork" expr="Decrypted message from ::Relay.S2C.CiphertextForward.sender"/>
+                    <log label="P2P_DIAG" expr="[P2P_DIAG][DISPATCH] sender=::Relay.S2C.CiphertextForward.sender target=::Relay.S2C.CiphertextForward.target type=::Temp.payload_type size=::Temp.decrypted_text[].length"/>
+                    <send event="::Temp.payload_type">
+                        <param name="@payload" expr="::Temp.decrypted_text"/>
+                    </send>
+                    <!-- Offline mailbox: ACK only after successful decrypt and dispatch -->
+                    <if cond="'::Relay.S2C.CiphertextForward.offline_msg_key' != ''">
+                        <send event="Relay.C2S.OfflineMailAck">
+                            <param name="msg_key" expr="::Relay.S2C.CiphertextForward.offline_msg_key"/>
+                        </send>
+                    </if>
+                    <else/>
+                    <log label="ERROR" expr="Cannot decrypt: missing session key for ::Relay.S2C.CiphertextForward.sender"/>
+                    <!-- Re-establish E2EE after app restart; do not downgrade to plaintext. -->
+                    <if cond="'::Relay.S2C.CiphertextForward.sender' != '' &amp;&amp; ::Relay.S2C.CiphertextForward.sender != ::P2PNetwork.peer_id &amp;&amp; ::P2PNetwork.Handshakes.::('::Relay.S2C.CiphertextForward.sender')[].length == 0">
+                        <send event="P2PNetwork.Handshake.Start">
+                            <param name="target_id" expr="::Relay.S2C.CiphertextForward.sender"/>
+                        </send>
+                    </if>
+                </if>
+            </if>
+
+            <!-- msg_type=4: Plaintext app message -->
+            <if cond="::Relay.RelayEnvelope.msg_type == 4">
+                <assign location="Temp.payload_type" expr="::Relay.RelayEnvelope.payload_type"/>
+                <log label="P2PNetwork" expr="[PLAINTEXT_DIRECT] sender=::Relay.S2C.CiphertextForward.sender target=::Relay.S2C.CiphertextForward.target payload_type=::Temp.payload_type"/>
+                <log label="P2P_DIAG" expr="[P2P_DIAG][DISPATCH_PLAIN] sender=::Relay.S2C.CiphertextForward.sender target=::Relay.S2C.CiphertextForward.target type=::Temp.payload_type"/>
+                <send event="::Temp.payload_type">
+                    <param name="@payload" expr="::Relay.RelayEnvelope.data"/>
+                </send>
+                <!-- Offline mailbox: ACK after successful plaintext dispatch -->
+                <if cond="'::Relay.S2C.CiphertextForward.offline_msg_key' != ''">
+                    <send event="Relay.C2S.OfflineMailAck">
+                        <param name="msg_key" expr="::Relay.S2C.CiphertextForward.offline_msg_key"/>
+                    </send>
+                </if>
+            </if>
+        </transition>
+
+        <!-- Relay delivery failure: clear stale local handshake/key state. -->
+        <transition type="internal" event="Relay.S2C.ForwardError">
+            <if cond="'::Relay.S2C.ForwardError.code' == 'PEER_OFFLINE' &amp;&amp; ::Relay.S2C.ForwardError.msg_type == 1">
+                <assign location="P2PNetwork.Handshakes.::('::Relay.S2C.ForwardError.target')" expr=""/>
+            <elseif cond="'::Relay.S2C.ForwardError.code' == 'PEER_OFFLINE' &amp;&amp; ::Relay.S2C.ForwardError.msg_type == 3"/>
+                <assign location="P2PNetwork.SessionKeys.::('::Relay.S2C.ForwardError.target')" expr=""/>
+                <assign location="P2PNetwork.Handshakes.::('::Relay.S2C.ForwardError.target')" expr=""/>
+            </if>
+        </transition>
+
+        <!-- ==========================================
+             Sender: Encrypt and send via Relay
+             ========================================== -->
+        <transition type="internal" event="P2PNetwork.SendPlaintext">
+            <log label="P2PNetwork" expr="[PLAINTEXT_DIRECT] Sending plaintext to target=::P2PNetwork.SendPlaintext.target_id payload_type=::P2PNetwork.SendPlaintext.payload_type"/>
+
+            <!-- Wrap payload in RelayEnvelope (msg_type=4: Plaintext) -->
+            <assign location="Relay.RelayEnvelope.msg_type" expr="4"/>
+            <assign location="Relay.RelayEnvelope.data" expr="::P2PNetwork.SendPlaintext.payload"/>
+            <assign location="Relay.RelayEnvelope.payload_type" expr="::P2PNetwork.SendPlaintext.payload_type"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Temp.envelope_bytes"})</script>
+
+            <assign location="Relay.C2S.CiphertextForward.sender" expr="::P2PNetwork.peer_id"/>
+            <assign location="Relay.C2S.CiphertextForward.target" expr="::P2PNetwork.SendPlaintext.target_id"/>
+            <assign location="Relay.C2S.CiphertextForward.iv" expr=""/>
+            <!-- Serialize directly into C2S payload -->
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Relay.C2S.CiphertextForward.payload"})</script>
+            <send event="Relay.C2S.CiphertextForward"/>
+        </transition>
+
+        <transition type="internal" event="P2PNetwork.BroadcastPlaintext">
+            <log label="P2PNetwork" expr="[BROADCAST_PLAINTEXT] Broadcasting payload_type=::P2PNetwork.BroadcastPlaintext.payload_type"/>
+            <send event="Relay.C2S.PlaintextBroadcast">
+                <param name="inner_type" expr="::P2PNetwork.BroadcastPlaintext.payload_type"/>
+                <param name="payload" expr="::P2PNetwork.BroadcastPlaintext.payload"/>
+                <param name="sender" expr="::P2PNetwork.peer_id"/>
+            </send>
+        </transition>
+        <transition type="internal" event="P2PNetwork.SendSecure">
+            <assign location="Temp.aes_key" expr="::P2PNetwork.SessionKeys.::('::P2PNetwork.SendSecure.target_id')"/>
+
+            <if cond="::Temp.aes_key[].length &gt; 0">
+                <script>Bio.Chromosome.GenerateUUID({"target_model_name": "Temp.iv"})</script>
+                <assign location="Temp.plain_text" expr="::P2PNetwork.SendSecure.payload"/>
+                <log label="P2PNetwork" expr="[ENCRYPT] plaintext size=::Temp.plain_text[].length key_size=::Temp.aes_key[].length target=::P2PNetwork.SendSecure.target_id"/>
+
+                <!-- Wrap encrypted payload in RelayEnvelope (msg_type=3: Encrypted) -->
+                <assign location="Relay.RelayEnvelope.msg_type" expr="3"/>
+                <assign location="Relay.RelayEnvelope.payload_type" expr="::P2PNetwork.SendSecure.payload_type"/>
+                <!-- Directly push ciphertext into RelayEnvelope to avoid <assign> binary truncation -->
+                <script>Converter.Push({"type": "AES_256_GCM", "model_list": [{"src": "Temp.plain_text", "target": "Relay.RelayEnvelope.data"}], "key_model": "Temp.aes_key", "seed_model": "Temp.iv"})</script>
+                <log label="P2PNetwork" expr="[ENCRYPT] ciphertext size=::Relay.RelayEnvelope.data[].length"/>
+
+                <!-- Send via Relay -->
+                <assign location="Relay.C2S.CiphertextForward.sender" expr="::P2PNetwork.peer_id"/>
+                <assign location="Relay.C2S.CiphertextForward.target" expr="::P2PNetwork.SendSecure.target_id"/>
+                <assign location="Relay.C2S.CiphertextForward.iv" expr="::Temp.iv"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Relay.C2S.CiphertextForward.payload"})</script>
+                <send event="Relay.C2S.CiphertextForward"/>
+                <log label="P2PNetwork" expr="[ENCRYPT] RelayEnvelope size=::Relay.C2S.CiphertextForward.payload[].length"/>
+                <else/>
+                <!-- No session key yet: queue the secure message and auto-initiate
+                     key exchange with the target. Flushed on KeyExchange.Complete. -->
+                <log label="P2PNetwork" expr="Cannot send secure: missing session key for ::P2PNetwork.SendSecure.target_id, queueing + starting handshake"/>
+                <assign location="P2PNetwork.PendingSecure.::('::P2PNetwork.SendSecure.target_id')" expr="::P2PNetwork.SendSecure.payload"/>
+                <assign location="P2PNetwork.PendingSecureTypes.::('::P2PNetwork.SendSecure.target_id')" expr="::P2PNetwork.SendSecure.payload_type"/>
+                <if cond="::P2PNetwork.Handshakes.::('::P2PNetwork.SendSecure.target_id')[].length &gt; 0">
+                    <log label="P2PNetwork" expr="Handshake already in progress for ::P2PNetwork.SendSecure.target_id"/>
+                    <else/>
+                    <send event="P2PNetwork.Handshake.Start">
+                        <param name="target_id" expr="::P2PNetwork.SendSecure.target_id"/>
+                    </send>
+                </if>
+            </if>
+        </transition>
+
+        <!-- ==========================================
+             Flush queued secure message after key exchange completes
+             ========================================== -->
+        <transition type="internal" event="P2PNetwork.KeyExchange.Complete">
+            <if cond="::P2PNetwork.PendingSecure.::('::P2PNetwork.KeyExchange.Complete.peer_id')[].length &gt; 0">
+                <log label="P2PNetwork" expr="Flushing queued secure message for ::P2PNetwork.KeyExchange.Complete.peer_id"/>
+                <assign location="Temp.flush_peer" expr="::P2PNetwork.KeyExchange.Complete.peer_id"/>
+                <assign location="Temp.flush_type" expr="::P2PNetwork.PendingSecureTypes.::('::Temp.flush_peer')"/>
+                <assign location="Temp.flush_payload" expr="::P2PNetwork.PendingSecure.::('::Temp.flush_peer')"/>
+                <send event="P2PNetwork.SendSecure">
+                    <param name="target_id" expr="::Temp.flush_peer"/>
+                    <param name="payload_type" expr="::Temp.flush_type"/>
+                    <param name="payload" expr="::Temp.flush_payload"/>
+                </send>
+                <assign location="P2PNetwork.PendingSecure.::('::Temp.flush_peer')" expr=""/>
+                <assign location="P2PNetwork.PendingSecureTypes.::('::Temp.flush_peer')" expr=""/>
+            </if>
+        </transition>
+
+        <!-- ==========================================
+             Broadcast: Encrypt and send to ALL connected peers
+             Used for SOS emergency broadcasts
+             Sends individual CiphertextForward per peer (relay handles each separately)
+             ========================================== -->
+        <transition type="internal" event="P2PNetwork.BroadcastSecure">
+            <log label="P2PNetwork" expr="BroadcastSecure: Encrypting for ::P2PNetwork.ConnectedPeers[].length peers"/>
+            <assign location="Relay.CiphertextForward.peer_ids" expr="[]"/>
+            <assign location="Relay.CiphertextForward.payloads" expr="[]"/>
+            <foreach array="P2PNetwork.ConnectedPeers" item="Temp.broadcast_peer" index="index">
+                <assign location="Temp.aes_key" expr="::P2PNetwork.SessionKeys.::('::Temp.broadcast_peer')"/>
+
+                <script>Converter.Push({"type": "ASCII_HEX", "model_list": [{"src": "P2PNetwork.SessionKeys.::('::Temp.broadcast_peer')", "target": "test_value"}]})</script>
+                <log label="P2PNetwork" expr="[::Bio.Cell.uuid, ::P2PNetwork.peer_id] [ENCRYPT] peer=::Temp.broadcast_peer SK=::test_value"/>
+
+                <if cond="::Temp.aes_key[].length &gt; 0">
+                    <script>Bio.Chromosome.GenerateUUID({"target_model_name": "Temp.iv"})</script>
+                    <assign location="Temp.plain_text" expr="::P2PNetwork.BroadcastSecure.payload"/>
+
+                    <!-- Wrap encrypted payload in RelayEnvelope (msg_type=3: Encrypted) -->
+                    <assign location="Relay.RelayEnvelope.msg_type" expr="3"/>
+                    <assign location="Relay.RelayEnvelope.payload_type" expr="::P2PNetwork.BroadcastSecure.payload_type"/>
+                    <script>Converter.Push({"type": "AES_256_GCM", "model_list": [{"src": "Temp.plain_text", "target": "Relay.RelayEnvelope.data"}], "key_model": "Temp.aes_key", "seed_model": "Temp.iv"})</script>
+
+                    <!-- Send as internal CiphertextForward -->
+                    <assign location="Relay.C2S.CiphertextForward.sender" expr="::P2PNetwork.peer_id"/>
+                    <assign location="Relay.C2S.CiphertextForward.target" expr="::Temp.broadcast_peer"/>
+                    <assign location="Relay.C2S.CiphertextForward.iv" expr="::Temp.iv"/>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RelayEnvelope", "target_model_name": "Relay.C2S.CiphertextForward.payload"})</script>
+                    <send event="Relay.C2S.CiphertextForward"/>
+                    <log label="P2PNetwork" expr="[ENCRYPT] BroadcastSecure: Sent to ::Temp.broadcast_peer, size=::Relay.C2S.CiphertextForward.payload[].length"/>
+                    <else/>
+                    <log label="WARN" expr="peer ::Temp.broadcast_peer is discarded. missing session key for ::P2PNetwork.SendSecure.target_id"/>
+                </if>
+            </foreach>
+            <send event="P2PNetwork.BroadcastComplete"/>
+        </transition>
+
+        <transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+    </state>
+    <final id="Final_1"/>
+</scxml>

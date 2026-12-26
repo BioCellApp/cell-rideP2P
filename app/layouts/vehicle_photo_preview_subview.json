@@ -1,0 +1,76 @@
+{
+    "layout": [
+        {
+            "id": "app_main_container",
+            "items": [
+                {
+                    "id": "app_bottom_sheet",
+                    "items": [
+                        {
+                            "id": "front_upload_wrapper",
+                            "component": "Section",
+                            "subcomponent": "div",
+                            "style": "width: auto; margin: 0 24px 8px 24px;",
+                            "items": [
+                                {
+                                    "id": "front_upload_area",
+                                    "invisible": "::(::Vehicle.image.front_uploaded==true)",
+                                    "component": "div",
+                                    "class": "upload-area",
+                                    "style": "width: 100%; min-height: 80px; font-size: 1rem; cursor: pointer; align-items: center; justify-content: center; text-align: center;",
+                                    "content": "::RideP2P.Language[::Language][select_upload_front_image]"
+                                },
+                                {
+                                    "id": "front_input_field",
+                                    "component": "input",
+                                    "type": "file",
+                                    "accept": "image/*",
+                                    "invisible": true
+                                },
+                                {
+                                    "id": "front_preview",
+                                    "component": "img",
+                                    "alt": "Front Photo",
+                                    "invisible": "::(::Vehicle.image.front_uploaded==false)",
+                                    "src": "::Vehicle.image.front",
+                                    "style": "width: 100%; max-height: 150px; object-fit: contain; border-radius: 8px; cursor: pointer;"
+                                }
+                            ]
+                        },
+                        {
+                            "id": "rear_upload_wrapper",
+                            "component": "Section",
+                            "subcomponent": "div",
+                            "style": "width: auto; margin: 0 24px 8px 24px;",
+                            "items": [
+                                {
+                                    "id": "rear_upload_area",
+                                    "component": "div",
+                                    "class": "upload-area",
+                                    "style": "width: 100%; min-height: 80px; font-size: 1rem; cursor: pointer; align-items: center; justify-content: center; text-align: center;",
+                                    "content": "::RideP2P.Language[::Language][select_upload_side_rear_image]",
+                                    "invisible": "::(::Vehicle.image.rear_uploaded==true)"
+                                },
+                                {
+                                    "id": "rear_input_field",
+                                    "component": "input",
+                                    "type": "file",
+                                    "accept": "image/*",
+                                    "invisible": true
+                                },
+                                {
+                                    "id": "rear_preview",
+                                    "component": "img",
+                                    "alt": "Rear Photo",
+                                    "invisible": "::(::Vehicle.image.rear_uploaded==false)",
+                                    "src": "::Vehicle.image.rear",
+                                    "style": "width: 100%; max-height: 150px; object-fit: contain; border-radius: 8px; cursor: pointer;"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

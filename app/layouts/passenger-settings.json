@@ -1,0 +1,75 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "header",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "display: flex; align-items: center; gap: 16px; margin: 24px 24px 24px 24px;",
+      "items": [
+        {
+          "id": "btn_back_passenger_settings",
+          "component": "IconButton",
+          "iconized": true,
+          "icon": "mdi-arrow-left",
+          "style": "font-size: 1.5rem; color: white;"
+        },
+        {
+          "component": "h1",
+          "class": "text-gradient",
+          "style": "font-size: 1.5rem; font-weight: bold; margin: 0;",
+          "content": "::RideP2P.Language[::Language][passenger_settings_title]"
+        }
+      ]
+    },
+    {
+      "id": "basic_settings_section",
+      "component": "Card",
+      "style": "background: rgba(255,255,255,0.05); border-radius: 16px; padding: 16px; margin: 0 24px 16px 24px;",
+      "items": [
+        {
+          "id": "history_limit_group",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;",
+          "items": [
+            {
+              "id": "history_limit_label",
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][passenger_history_limit]",
+              "style": "font-size: 0.85rem; color: rgba(255,255,255,0.8); flex: 1; padding-right: 12px;"
+            },
+            {
+              "id": "history_limit_input",
+              "component": "v-text-field",
+              "value": "::PassengerSettings.orderHistoryLimit",
+              "type": "number",
+              "outlined": true,
+              "dense": true,
+              "backgroundColor": "rgba(255,255,255,0.02)",
+              "color": "primary",
+              "style": "max-width: 100px; margin: 0; padding: 0;"
+            }
+          ]
+        },
+        {
+          "id": "passenger_save_settings_btn",
+          "component": "v-btn",
+          "color": "primary",
+          "style": "width: 100%; height: 48px; font-size: 1rem; letter-spacing: 1px; margin-top: 16px;",
+          "content": "::RideP2P.Language[::Language][passenger_save_settings]"
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Card",
+      "functionName": "handleClick",
+      "functionValue": "js/passenger-settings_handleClick.js"
+    }
+  ]
+}

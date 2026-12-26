@@ -1,0 +1,49 @@
+{
+  "WEB_MAX_WIDTH": "400",
+  "OTA_URL": "https://cdn.example.com/cell_rideP2P/cell_assets.zip",
+  "relay_list": [
+    {
+      "host": "127.0.0.1",
+      "port": 8161,
+      "region": "GLOBAL"
+    }
+  ],
+  "DRIVER_DELAY_BUFFER_MINUTES": 10,
+  "DRIVER_AVERAGE_SPEED_KMH": 35,
+  "PEER_TRIP_BONUS_MAX_PER_PEER_24H": 2,
+  "CREDIT_PEER_COOLDOWN_WINDOW_MS": 86400000,
+  "CREDIT_MAX_POSITIVE_DELTA": 2.0,
+  "CREDIT_MAX_NEGATIVE_DELTA": -5.0,
+  "CREDIT_MILESTONE_EVERY_TRIPS": 10,
+  "CREDIT_MILESTONE_BONUS": 5.0,
+  "PENALTY_RECEIPT_DAILY_LIMIT": 20,
+  "SECOND_CHANCE_COOLDOWN_SEC": 604800,
+  "VOICEPRINT_LSH_MATCH_PERCENT": 60,
+  "SCXML_ESCAPE_LIST": [
+    {
+      "to_be_replaced": ">\r\n *<",
+      "replace_with": "><"
+    },
+    {
+      "to_be_replaced": ">\n *<",
+      "replace_with": "><"
+    },
+    {
+      "to_be_replaced": "\r\n",
+      "replace_with": ""
+    },
+    {
+      "to_be_replaced": "\n",
+      "replace_with": ""
+    },
+    {
+      "to_be_replaced": "'",
+      "replace_with": "&apos;"
+    }
+  ],
+  "production_mode": false,
+  "apns_key_id": "",
+  "apns_team_id": "",
+  "apns_topic": "",
+  "apns_p8_path": ""
+}

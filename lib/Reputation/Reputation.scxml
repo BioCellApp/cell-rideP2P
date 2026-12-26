@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext" name="Reputation" initial="ReputationInit">
+
+    <state id="ReputationInit" initial="LoadModules">
+        <invoke id="ReputationDB" src="Reputation_DB.scxml" autoforward="true"/>
+        <state id="LoadModules">
+            <onentry>
+                <script>Bio.Chromosome.AddProto({"filename":"../lib/Reputation/Reputation.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../P2PNetwork/P2PNetwork.proto"})</script>
+            </onentry>
+            <transition type="external" target="Idle"/>
+        </state>
+
+        <state id="Idle">
+            <onentry>
+                <send event="Reputation.Ready"/>
+            </onentry>
+
+            <!-- RatePeer -->
+            <transition type="external" event="Reputation.RatePeer">
+                <log label="INFO" expr="Reputation.scxml received Reputation.RatePeer, sending Reputation.SaveReputation(peer_id: ::Reputation.RatePeer.peer_id, is_favorite: ::Reputation.RatePeer.is_favorite, is_blocked: ::Reputation.RatePeer.is_blocked, credit_score_delta: ::Reputation.RatePeer.credit_score_delta, star_rating: ::Reputation.RatePeer.star_rating)"/>
+                <send event="Reputation.SaveReputation">
+                    <param name="peer_id" expr="::Reputation.RatePeer.peer_id"/>
+                    <param name="is_favorite" expr="::Reputation.RatePeer.is_favorite"/>
+                    <param name="is_blocked" expr="::Reputation.RatePeer.is_blocked"/>
+                    <param name="credit_score_delta" expr="::Reputation.RatePeer.credit_score_delta"/>
+                    <param name="star_rating" expr="::Reputation.RatePeer.star_rating"/>
+                    <param name="target" expr="Reputation.db_result.SP_SaveReputation"/>
+                    <param name="done_message" expr="Reputation.Update.Done"/>
+                </send>
+            </transition>
+
+            <!-- GetInfo -->
+            <transition type="external" event="Reputation.GetInfo">
+                <send event="Reputation.LoadReputation">
+                    <param name="peer_id" expr="::Reputation.GetInfo.peer_id"/>
+                    <param name="target" expr="Reputation.db_result.SP_LoadReputation"/>
+                    <param name="done_message" expr="Reputation.GetInfo.Done"/>
+                </send>
+            </transition>
+
+            <!-- Handle Storage Result and forward as Reputation Result -->
+            <transition type="external" event="Reputation.GetInfo.Done">
+                <log label="DEBUG" expr="Reputation.db_result.SP_LoadReputation = ::Reputation.db_result.SP_LoadReputation"/>
+                <if cond="::Reputation.db_result.SP_LoadReputation[].length ＞ 0">
+                    <send event="Reputation.GetInfo.Result">
+                        <param name="peer_id" expr="::Reputation.db_result.SP_LoadReputation[0][peer_id]"/>
+                        <param name="is_favorite" expr="::Reputation.db_result.SP_LoadReputation[0][is_favorite]"/>
+                        <param name="is_blocked" expr="::Reputation.db_result.SP_LoadReputation[0][is_blocked]"/>
+                        <param name="credit_score" expr="::Reputation.db_result.SP_LoadReputation[0][credit_score]"/>
+                        <param name="star_rating" expr="::Reputation.db_result.SP_LoadReputation[0][star_rating]"/>
+                        <param name="total_trips" expr="::Reputation.db_result.SP_LoadReputation[0][total_trips]"/>
+                    </send>
+                </if>
+            </transition>
+
+            <!-- RATING_SYNC: Handle SyncRequest -->
+            <transition type="external" event="Reputation.SyncRequest">
+                <send event="Relay.C2S.RatingSync">
+                    <param name="payload" expr="::Reputation.SyncRequest.payload"/>
+                </send>
+            </transition>
+
+            <!-- RATING_SYNC: Handle response after sending data -->
+            <transition type="external" event="Relay.RatingSyncRes">
+                <log label="Reputation" expr="Sync Successful from Relay Server"/>
+            </transition>
+
+            <!-- RATING_SYNC: Step 1. Save Result Received -->
+            <transition type="internal" event="Storage.SaveReputation.Result">
+                <assign location="Temp.RecentRating.peer_id" expr="::Reputation.db_result.SP_SaveReputation[0][peer_id]"/>
+                <assign location="Temp.RecentRating.credit_score" expr="::Reputation.db_result.SP_SaveReputation[0][credit_score]"/>
+                <assign location="Temp.RecentRating.star_rating" expr="::Reputation.db_result.SP_SaveReputation[0][star_rating]"/>
+                <send event="Reputation.LoadFriends">
+                    <param name="target" expr="Reputation.db_result.SP_LoadFriends"/>
+                    <param name="done_message" expr="Reputation.GetFriends.Done"/>
+                </send>
+            </transition>
+
+            <!-- RATING_SYNC: Step 2. Broadcast to friends -->
+            <transition type="internal" event="Storage.LoadFriends.Result">
+                <assign location="Reputation.RatingSync.target_id" expr="::Temp.RecentRating.peer_id"/>
+                <assign location="Reputation.RatingSync.credit_score" expr="::Temp.RecentRating.credit_score"/>
+                <assign location="Reputation.RatingSync.rating" expr="::Temp.RecentRating.star_rating"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Reputation.RatingSync", "target_model_name": "Temp.payload"})</script>
+                <foreach array="Global.Storage.Friends" item="friend" index="index">
+                    <if cond="::friend[peer_id] != ::Temp.RecentRating.peer_id">
+                        <send event="P2PNetwork.SendSecure">
+                            <param name="target_id" expr="::friend[peer_id]"/>
+                            <param name="payload" expr="::Temp.payload"/>
+                        </send>
+                    </if>
+                </foreach>
+            </transition>
+
+            <!-- PeerCameOnline: Sync All Extreme Ratings -->
+            <transition type="internal" event="P2PNetwork.PeerCameOnline">
+                <assign location="Temp.SyncTarget" expr="::P2PNetwork.PeerCameOnline.peer_id"/>
+                <send event="Reputation.LoadExtremeRatings">
+                    <param name="target" expr="Reputation.db_result.SP_LoadExtremeRatings"/>
+                    <param name="done_message" expr="Reputation.GetExtreme.Done"/>
+                </send>
+            </transition>
+
+            <transition type="internal" event="Storage.LoadExtremeRatings.Result">
+                <foreach array="Global.Storage.ExtremeRatings" item="rating" index="index">
+                    <assign location="Reputation.RatingSync.target_id" expr="::rating[peer_id]"/>
+                    <assign location="Reputation.RatingSync.credit_score" expr="::rating[credit_score]"/>
+                    <assign location="Reputation.RatingSync.rating" expr="::rating[star_rating]"/>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Reputation.RatingSync", "target_model_name": "Temp.payload"})</script>
+                    <send event="P2PNetwork.SendSecure">
+                        <param name="target_id" expr="::Temp.SyncTarget"/>
+                        <param name="payload" expr="::Temp.payload"/>
+                    </send>
+                </foreach>
+            </transition>
+            <!-- CalculatePrice -->
+            <transition type="external" event="Reputation.CalculatePrice">
+                <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="2"/>
+                <if cond="::Reputation.CalculatePrice.credit_score &lt; 100">
+                    <assign location="Temp.multiplier" expr="1.0 + ((100.0 - ::Reputation.CalculatePrice.credit_score) / 100.0) * 0.2"/>
+                    <else/>
+                    <assign location="Temp.multiplier" expr="1.0"/>
+                </if>
+                <assign location="Temp.final_price" expr="::Reputation.CalculatePrice.base_price * ::Temp.multiplier"/>
+                <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+                <send event="Reputation.CalculatePrice.Result">
+                    <param name="final_price" expr="::Temp.final_price"/>
+                    <param name="multiplier" expr="::Temp.multiplier"/>
+                </send>
+            </transition>
+
+            <!-- CheckSecondChance -->
+            <transition type="external" event="Reputation.CheckSecondChance">
+                <assign location="Temp.time_passed" expr="(::Reputation.CheckSecondChance.current_time - ::Reputation.CheckSecondChance.last_cooldown_start) &gt;= 604800"/>
+                <if cond="::Reputation.CheckSecondChance.credit_score &gt;= 10 &amp;&amp; ::Reputation.CheckSecondChance.credit_score &lt;= 20 &amp;&amp; ::Temp.time_passed == 1">
+                    <assign location="Temp.is_reset" expr="1"/>
+                    <else/>
+                    <assign location="Temp.is_reset" expr="0"/>
+                </if>
+                <send event="Reputation.CheckSecondChance.Result">
+                    <param name="is_reset" expr="::Temp.is_reset"/>
+                </send>
+            </transition>
+
+            <!-- ValidateRide: distance → duration → cooldown → GPS -->
+            <transition type="external" event="Reputation.ValidateRide">
+                <if cond="::Reputation.ValidateRide.distance &lt; 1.5">
+                    <assign location="Temp.is_valid" expr="0"/>
+                    <assign location="Temp.reason" expr="Distance too short"/>
+                    <elseif cond="::Reputation.ValidateRide.duration &lt; 3.0"/>
+                    <assign location="Temp.is_valid" expr="0"/>
+                    <assign location="Temp.reason" expr="Duration too short"/>
+                    <elseif cond="::Reputation.ValidateRide.ride_count &gt;= 3"/>
+                    <assign location="Temp.is_valid" expr="0"/>
+                    <assign location="Temp.reason" expr="Peer cooldown"/>
+                    <elseif cond="::Reputation.ValidateRide.gps_accuracy &gt; 250.0"/>
+                    <assign location="Temp.is_valid" expr="0"/>
+                    <assign location="Temp.reason" expr="GPS too inaccurate"/>
+                    <else/>
+                    <assign location="Temp.is_valid" expr="1"/>
+                    <assign location="Temp.reason" expr="Valid"/>
+                </if>
+                <send event="Reputation.ValidateRide.Result">
+                    <param name="is_valid" expr="::Temp.is_valid"/>
+                    <param name="reason" expr="::Temp.reason"/>
+                </send>
+            </transition>
+        </state>
+        <transition type="external" event="Bio.Cell.Destroyed" target="Final_Reputation"/>
+    </state>
+    <final id="Final_Reputation"/>
+</scxml>
+

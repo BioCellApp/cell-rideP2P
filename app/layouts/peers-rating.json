@@ -1,0 +1,111 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "peers_rating_page",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "padding: 20px; min-height: 80vh; color: white;",
+      "items": [
+        {
+          "id": "header",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; align-items: center; gap: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "id": "btn_back_peers",
+              "component": "IconButton",
+              "iconized": true,
+              "icon": "mdi-arrow-left",
+              "style": "font-size: 1.5rem; color: white;"
+            },
+            {
+              "component": "h1",
+              "style": "font-size: 1.5rem; margin: 0;",
+              "content": "::RideP2P.Language[::Language][rating_peers_title]"
+            }
+          ]
+        },
+        {
+          "id": "tab_switcher",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; background: rgba(255, 255, 255, 0.05); padding: 4px; border-radius: 12px; margin-bottom: 20px;",
+          "items": [
+            {
+              "id": "tab_drivers",
+              "component": "v-btn",
+              "class": "tab-btn",
+              "style": "flex: 1; padding: 0 10px; border: none; background: transparent; border-radius: 10px; font-size: 0.9rem; font-weight: 600; color: ::Rating.tabDriversColor;",
+              "content": "::RideP2P.Language[::Language][rating_tab_drivers_rated]"
+            },
+            {
+              "id": "tab_history",
+              "component": "v-btn",
+              "class": "tab-btn",
+              "style": "flex: 1; padding: 0 10px; border: none; background: transparent; border-radius: 10px; font-size: 0.9rem; font-weight: 600; color: ::Rating.tabHistoryColor;",
+              "content": "::RideP2P.Language[::Language][rating_tab_my_history]"
+            }
+          ]
+        },
+        {
+          "id": "search_bar",
+          "component": "v-text-field",
+          "value": "::Rating.searchQuery",
+          "prependIcon": "mdi-magnify",
+          "outlined": true,
+          "backgroundColor": "rgba(255,255,255,0.08)",
+          "color": "primary",
+          "style": "margin-bottom: 20px;"
+        },
+        {
+          "id": "peer_list",
+          "component": "List",
+          "style": "display: flex; flex-direction: column; gap: 12px;"
+        },
+        {
+          "id": "empty_state",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 0; color: var(--color-text-muted); display: ::Rating.emptyVisible;",
+          "items": [
+            {
+              "component": "p",
+              "content": "::RideP2P.Language[::Language][rating_no_peers_found]"
+            },
+            {
+              "component": "p",
+              "class": "hint-text",
+              "style": "font-size: 0.85rem; margin-top: 8px; text-align: center;",
+              "content": "::RideP2P.Language[::Language][rating_peers_hint]"
+            }
+          ]
+        },
+        {
+          "id": "loading_state",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 0; color: var(--color-text-muted); display: ::Rating.loadingVisible;",
+          "items": [
+            {
+              "component": "v-progress-circular",
+              "size": "30",
+              "width": "3",
+              "color": "primary"
+            },
+            {
+              "component": "p",
+              "style": "margin-top: 16px;",
+              "content": "::RideP2P.Language[::Language][common_loading]"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "methodList": []
+}

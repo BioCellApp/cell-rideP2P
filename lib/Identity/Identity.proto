@@ -1,0 +1,88 @@
+syntax = "proto3";
+package Identity;
+
+message VoicePrintData {
+    repeated double voice_print = 1;
+}
+
+message GetInfo {
+    bool trigger = 1;
+    message Result {
+        string peer_id = 1;
+        bytes pubkey = 2;
+    }
+}
+
+message ExportQR {
+    bool trigger = 1;
+    message Result {
+        string json_payload = 1;
+    }
+}
+
+message Ready {
+    bool trigger = 1;
+}
+
+message Revoke {
+    string reason = 1;
+    message Result {
+        bool success = 1;
+    }
+}
+
+message StartGuest {
+    bool trigger = 1;
+}
+
+message SubmitVoiceprint {
+    repeated float voiceprint_array = 1; // ONNX 192-dim embedding (was string; float array could never round-trip)
+    string name = 2;
+    string phone = 3;
+    string device_id = 4;
+}
+
+message NotRegistered {
+    bool trigger = 1;
+}
+
+message ComputeSessionKey {
+    string peer_id = 1;
+    bytes peer_pubkey = 2;
+}
+
+// ========== DB Operations ==========
+message SaveIdentity {
+    string uuid = 1;
+    string pubkey = 2;              //base64 string
+    string privkey = 3;
+    string target = 4;
+    string done_message = 5;
+    int32 is_guest = 6;
+    int32 guest_rides_left = 7;
+    string name = 8;
+    string phone = 9;
+    string role = 10;
+    string device_id = 11;
+    string voiceprint_array = 12;   //base64 string
+}
+
+message LoadIdentity {
+    string target = 1;
+    string done_message = 2;
+    string uuid = 3;
+}
+
+message LoadById {
+    string peer_id = 1;
+    string device_id = 2;
+    string target = 3;
+    string done_message = 4;
+}
+
+message DeleteIdentity {
+    string target = 1;
+    string done_message = 2;
+}
+
+

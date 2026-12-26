@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+  xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+  xmlns:cell="http://antigravity.ai/cell" version="1.0" binding="early" name="OtaAssets" initial="OtaAssets.Init">
+  <!-- OTA executor (doc/OTA_HOT_UPDATE_PLAN.md T1). Replaces the mobile-native
+       OTAPlugin: ETag check + download + unzip + persist, driven by the same
+       OTA.OTAMessages events. Used on PC (cell_rideP2P_service.scxml) and
+       Android (cell_rideP2P_android_service.scxml, v3 T15/T13).
+       SHIPS in the base bundle (cell_assets.zip) so the device can invoke it.
+       The OTA payload (cell_assets_new.zip) must EXCLUDE this executor to avoid
+       a self-modification backdoor (see doc/OTA_HOT_UPDATE_PLAN.md T2).
+       RestfulAgent/FileIO paths resolve against the process CWD (bin/).
+       FileIO.Unzip extracts cell_assets_new.zip directly over the project root
+       (targetDir='..' from bin/), replacing ScriptAgent/tar (v3 T11). -->
+  <state id="OtaAssets">
+    <state id="OtaAssets.Init">
+      <onentry>
+        <assign location="OTA.stored_etag" expr="''"/>
+        <script>Bio.Cell.NewRNA({"name":"RestfulAgent"})</script>
+        <script>Bio.Cell.NewRNA({"name":"FileIO"})</script>
+        <script>Bio.Chromosome.AddProto({"filename":"./OTA.proto"})</script>
+        <script>Bio.Chromosome.AddProto({"filename":"../RestfulAgent/RestfulAgent.proto"})</script>
+        <script>Bio.Chromosome.AddProto({"filename":"../FileIO/FileIO.proto"})</script>
+        <!-- restore last applied etag (skip-detection across boots) -->
+        <script>FileIO.FileExists({"filename":"cell_assets_etag.json","target":"Temp.etag_exists"})</script>
+        <if cond="::Temp.etag_exists == true">
+          <script>FileIO.Read({"filename":"cell_assets_etag.json","target":"OTA.stored_etag"})</script>
+        </if>
+        <assign location="OTA.local_build" expr="0"/>
+        <!-- Path relative to OtaAssets.scxml (lib/Ota/): same layout on both platforms. -->
+        <script>FileIO.FileExists({"filename":"../../app/Global_Const.json","target":"Temp.const_exists"})</script>
+        <if cond="::Temp.const_exists == true">
+          <script>FileIO.Read({"filename":"../../app/Global_Const.json","target":"Temp.local_const"})</script>
+          <if cond="'::Temp.local_const[BUILD_NUMBER]' != ''">
+            <assign location="OTA.local_build" expr="::Temp.local_const[BUILD_NUMBER]"/>
+          </if>
+        </if>
+        <assign location="OTA.downloading" expr="false"/>
+        <log label="OtaAssets" expr="OtaAssets initialized, local_build= ::OTA.local_build  stored_etag= ::OTA.stored_etag"/>
+      </onentry>
+      <transition type="external" target="OtaAssets.Idle"/>
+      <transition type="external" event="Bio.Cell.Destroyed" target="OtaAssets.Final"/>
+    </state>
+
+    <state id="OtaAssets.Idle">
+      <!-- Check + conditional download in one call:
+           RestfulAgent skips when remote ETag matches stored and still emits
+           Download.Result with the unchanged etag. -->
+      <transition type="internal" event="OTA.OTAMessages.Check">
+        <log label="OtaAssets" expr="Check url=::OTA.OTAMessages.Check.url stored=::OTA.stored_etag"/>
+        <if cond="::OTA.downloading == true">
+          <log label="OtaAssets" expr="[OtaAssets] Download already in flight, skipping duplicate check"/>
+          <else/>
+          <assign location="Temp.ota_url" expr="::OTA.OTAMessages.Check.url"/>
+          <assign location="Temp.ota_stored_etag" expr="::OTA.stored_etag"/>
+          <if cond="'::Temp.ota_url' != ''">
+            <assign location="OTA.downloading" expr="true"/>
+            <script>RestfulAgent.Download({"id":"ota_assets","url":"::Temp.ota_url","target":"cell_assets_new.zip","force":false,"etag":"::Temp.ota_stored_etag"})</script>
+          </if>
+        </if>
+      </transition>
+
+      <transition type="internal" event="RestfulAgent.Download.Result">
+        <assign location="OTA.downloading" expr="false"/>
+        <log label="OtaAssets" expr="Result etag=::RestfulAgent.Download.Result.etag stored=::Temp.ota_stored_etag"/>
+        <assign location="OTA.new_etag" expr="::RestfulAgent.Download.Result.etag"/>
+        <if cond="'::RestfulAgent.Download.Result.etag' == '::Temp.ota_stored_etag'">
+          <!-- unchanged: report NoUpdate upstream -->
+          <log label="OtaAssets" expr="[OTA_VERIFY] ETag unchanged, no download needed. local_build= ::OTA.local_build"/>
+          <send event="OTA.OTAMessages.NoUpdate"/>
+          <else/>
+          <!-- 1. Staging Unzip: extract to ota_staging to inspect build number -->
+          <log label="OtaAssets" expr="[OTA_VERIFY] Inspecting downloaded package in staging..."/>
+          <script>FileIO.Unzip({"zipFile":"cell_assets_new.zip","targetDir":"ota_staging","force":true,"overwrite":true})</script>
+          <assign location="OTA.candidate_build" expr="0"/>
+          <script>FileIO.FileExists({"filename":"ota_staging/app/Global_Const.json","target":"Temp.staging_const_exists"})</script>
+          <if cond="::Temp.staging_const_exists == true">
+            <script>FileIO.Read({"filename":"ota_staging/app/Global_Const.json","target":"Temp.candidate_const"})</script>
+            <if cond="'::Temp.candidate_const[BUILD_NUMBER]' != ''">
+              <assign location="OTA.candidate_build" expr="::Temp.candidate_const[BUILD_NUMBER]"/>
+            </if>
+          </if>
+          <script>FileIO.Remove({"filename":"ota_staging"})</script>
+
+          <!-- 2. Compare candidate build vs local build -->
+          <if cond="::OTA.candidate_build ＞ ::OTA.local_build">
+            <log label="OtaAssets" expr="[OTA_VERIFY] Upgrade APPROVED: candidate_build= ::OTA.candidate_build  > local_build= ::OTA.local_build  -> OVERWRITING assets"/>
+            <!-- notify upstream UpdateAvailable -->
+            <send event="OTA.OTAMessages.UpdateAvailable">
+              <param name="remoteEtag" expr="::OTA.new_etag"/>
+            </send>
+            <!-- unzip over the asset root: CWD is bin/ on all platforms, so target the parent -->
+            <log label="OTA" expr="Extracting cell_assets_new.zip via FileIO.Unzip"/>
+            <script>FileIO.Unzip({"zipFile":"cell_assets_new.zip","targetDir":"..","force":true,"overwrite":true})</script>
+            <if cond="::return.FileIO.Unzip == true">
+              <log label="OtaAssets" expr="[OTA_VERIFY] Extract done, persisting new etag"/>
+              <script>FileIO.Write({"filename":"cell_assets_etag.json","source":"OTA.new_etag"})</script>
+              <assign location="OTA.stored_etag" expr="::OTA.new_etag"/>
+              <assign location="OTA.local_build" expr="::OTA.candidate_build"/>
+              <log label="OtaAssets" expr="Etag persisted, signaling DownloadComplete"/>
+              <send event="OTA.OTAMessages.DownloadComplete"/>
+              <else/>
+              <log label="OtaAssets" expr="UnzipError count=::return.FileIO.Unzip.count error=::return.FileIO.Unzip.error"/>
+              <send event="OTA.OTAMessages.DownloadError"/>
+            </if>
+            <else/>
+            <!-- Downgrade or same version rejected -->
+            <log label="OtaAssets" expr="[OTA_VERIFY] Downgrade REJECTED: candidate_build= ::OTA.candidate_build  not-greater-than local_build= ::OTA.local_build  -> Local assets PROTECTED, aborting overwrite"/>
+            <!-- Persist remote etag to avoid repeated downloads on next boots -->
+            <script>FileIO.Write({"filename":"cell_assets_etag.json","source":"OTA.new_etag"})</script>
+            <assign location="OTA.stored_etag" expr="::OTA.new_etag"/>
+            <send event="OTA.OTAMessages.NoUpdate"/>
+          </if>
+        </if>
+      </transition>
+
+      <transition type="internal" event="RestfulAgent.Error">
+        <assign location="OTA.downloading" expr="false"/>
+        <log label="OtaAssets" expr="DownloadError code=::RestfulAgent.Error.err_code msg=::RestfulAgent.Error.err_message"/>
+        <send event="OTA.OTAMessages.DownloadError"/>
+      </transition>
+    </state>
+
+    <transition type="external" event="Bio.Cell.Destroyed" target="OtaAssets.Final"/>
+  </state>
+  <final id="OtaAssets.Final"/>
+</scxml>

@@ -1,0 +1,133 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": {},
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "info_title",
+      "component": "div",
+      "style": "font-size: 1.8rem; font-weight: bold; margin: 24px 24px 16px 24px; color: rgba(255,255,255,0.9); text-align: left;",
+      "content": "::RideP2P.Language[::Language][vehicle_info_header]"
+    },
+    {
+      "id": "license_plate",
+      "component": "v-text-field",
+      "label": "::RideP2P.Language[::Language][register_input_plate]",
+      "value": "::VehicleForm.license_plate",
+      "outlined": true,
+      "backgroundColor": "rgba(255,255,255,0.02)",
+      "color": "primary",
+      "style": "margin: 0 24px 16px 24px;"
+    },
+    {
+      "id": "photo_upload_title",
+      "component": "div",
+      "style": "font-size: 1.2rem; font-weight: bold; margin: 0 24px 12px 24px; color: rgba(255,255,255,0.9); text-align: left;",
+      "content": "::RideP2P.Language[::Language][photo_upload_container_header]"
+    },
+    {
+      "id": "photo_required_msg",
+      "component": "div",
+      "invisible": "::(::VehicleForm.photo_required_visible==false)",
+      "style": "font-size: 0.95rem; margin: 0 24px 12px 24px; color: #ff5252; text-align: left;",
+      "content": "::RideP2P.Language[::Language][photo_required_message]"
+    },
+    {
+      "id": "front_upload_wrapper",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "width: auto; margin: 0 24px 8px 24px;",
+      "items": [
+        {
+          "id": "front_upload_area",
+          "invisible": "::(::Vehicle.image.front_uploaded==true)",
+          "component": "div",
+          "class": "upload-area",
+          "style": "width: 100%; height: 80px; min-height: 80px; font-size: 1rem; cursor: pointer; align-items: center; justify-content: center; text-align: center;",
+          "content": "::RideP2P.Language[::Language][select_upload_front_image]"
+        },
+        {
+          "id": "front_input_field",
+          "component": "input",
+          "type": "file",
+          "accept": "image/*",
+          "invisible": true
+        },
+        {
+          "id": "front_preview",
+          "component": "img",
+          "alt": "Front Photo",
+          "invisible": "::(::Vehicle.image.front_uploaded==false)",
+          "src": "::Vehicle.image.front",
+          "style": "width: 100%; height: 85px; max-height: 85px; object-fit: contain; border-radius: 8px; cursor: pointer;"
+        }
+      ]
+    },
+    {
+      "id": "rear_upload_wrapper",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "width: auto; margin: 0 24px 8px 24px;",
+      "items": [
+        {
+          "id": "rear_upload_area",
+          "component": "div",
+          "class": "upload-area",
+          "style": "width: 100%; height: 80px; min-height: 80px; font-size: 1rem; cursor: pointer; align-items: center; justify-content: center; text-align: center;",
+          "content": "::RideP2P.Language[::Language][select_upload_side_rear_image]",
+          "invisible": "::(::Vehicle.image.rear_uploaded==true)"
+        },
+        {
+          "id": "rear_input_field",
+          "component": "input",
+          "type": "file",
+          "accept": "image/*",
+          "invisible": true
+        },
+        {
+          "id": "rear_preview",
+          "component": "img",
+          "alt": "Rear Photo",
+          "invisible": "::(::Vehicle.image.rear_uploaded==false)",
+          "src": "::Vehicle.image.rear",
+          "style": "width: 100%; height: 85px; max-height: 85px; object-fit: contain; border-radius: 8px; cursor: pointer;"
+        }
+      ]
+    },
+    {
+      "id": "button_row",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "display: flex; gap: 16px; margin: 16px 24px 24px 24px;",
+      "items": [
+        {
+          "id": "cancel_registration_button",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "content": "::RideP2P.Language[::Language][cancel]",
+          "style": "flex: 1; height: 48px; font-size: 1rem; color: rgba(255,255,255,0.8);"
+        },
+        {
+          "id": "submit_vehicle_registration_button",
+          "component": "v-btn",
+          "content": "::RideP2P.Language[::Language][submit]",
+          "class": "btn-primary",
+          "style": "flex: 1; height: 48px; font-size: 1rem; letter-spacing: 1px;"
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/vehicle-registration_handleClick.js"
+    },
+    {
+      "component": "Section",
+      "functionName": "handleChanged",
+      "functionValue": "js/vehicle-registration_handleChanged.js"
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "id": "auth_container",
+      "component": "Container",
+      "subcomponent": "div",
+      "style": "position: fixed; top: calc(max(2.2rem, calc(env(safe-area-inset-top, 0px) + 8px)) + 12px); bottom: 0; left: 0; right: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background-color: #151716; padding-top: 12px; padding-bottom: calc(64px + var(--ad-banner-height, 0px)); z-index: 1;",
+      "items": [
+        {
+          "id": "login_card",
+          "component": "Card",
+          "class": "pa-6 mx-auto mt-6 glass-panel",
+          "style": "border-radius: 16px; padding: 32px 20px; background: rgba(36, 41, 39, 0.9) !important;",
+          "elevation": 0,
+          "items": [
+            {
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 32px;",
+              "items": [
+                {
+                  "component": "div",
+                  "class": "text-h4 font-weight-bold text-center text-gradient",
+                  "content": "::RideP2P.Language[::Language][app_title]"
+                },
+                {
+                  "component": "div",
+                  "class": "text-subtitle-1 text-center mt-2",
+                  "style": "color: rgba(255,255,255,0.7);",
+                  "content": "::RideP2P.Language[::Language][app_subtitle]"
+                }
+              ]
+            },
+            {
+              "id": "login_auth_error_banner",
+              "component": "div",
+              "invisible": "::(::LoginScreen.auth_error_visible == false)",
+              "style": "margin: 0 auto 20px; max-width: 320px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 82, 82, 0.14); border: 1px solid rgba(255, 82, 82, 0.45); color: #ff8a80; font-size: 0.95rem; line-height: 1.5; text-align: center; font-weight: 500;",
+              "content": "::LoginScreen.auth_error_text"
+            },
+            {
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; flex-direction: column; align-items: center; gap: 16px; margin-top: 32px;",
+              "items": [
+                {
+                  "id": "register_user_button",
+                  "component": "v-btn",
+                  "class": "btn-primary btn-wrap",
+                  "style": "width: 100%; max-width: 320px; font-size: 1.15rem; letter-spacing: 1px; height: auto; min-height: 52px; white-space: normal;",
+                  "content": "::RideP2P.Language[::Language][register_user_button]"
+                },
+                {
+                  "id": "guest_mode_button",
+                  "component": "v-btn",
+                  "class": "btn-secondary btn-wrap",
+                  "style": "width: 100%; max-width: 320px; font-size: 1.15rem; letter-spacing: 1px; background: rgba(255, 255, 255, 0.15); color: #fff; height: auto; min-height: 52px; white-space: normal;",
+                  "content": "::RideP2P.Language[::Language][guest_mode_button]"
+                },
+                {
+                  "id": "promo_video_button",
+                  "component": "v-btn",
+                  "class": "btn-secondary btn-wrap",
+                  "prependIcon": "mdi-play-circle-outline",
+                  "style": "width: 100%; max-width: 320px; font-size: 1.05rem; letter-spacing: 0.5px; background: rgba(34, 211, 166, 0.16); border: 1px solid rgba(34, 211, 166, 0.45); color: #d1fae5; height: auto; min-height: 48px; white-space: normal;",
+                  "content": "::RideP2P.Language[::Language][login_watch_promo_btn]"
+                },
+                {
+                  "id": "about_button",
+                  "component": "v-btn",
+                  "class": "btn-secondary",
+                  "prependIcon": "mdi-information-outline",
+                  "style": "width: 100%; max-width: 320px; font-size: 1.15rem; letter-spacing: 1px; background: transparent; color: rgba(255, 255, 255, 0.75); height: auto; min-height: 44px;",
+                  "content": "::RideP2P.Language[::Language][common_nav_about]"
+                }
+              ]
+            },
+            {
+              "component": "div",
+              "style": "text-align: center; margin-top: 48px; font-size: 1.2rem; font-weight: 500; color: rgba(255,255,255,0.9); white-space: pre-wrap; line-height: 2; letter-spacing: 1px;",
+              "content": "::RideP2P.Language[::Language][common_main_title]"
+            },
+            {
+              "component": "div",
+              "style": "text-align: center; margin-top: 48px; font-size: 1.2rem; font-weight: 500; color: rgba(255,255,255,0.9); white-space: pre-wrap; line-height: 2; letter-spacing: 1px;",
+              "content": "::RideP2P.Language[::Language][login_feature_desc]"
+            },
+            {
+              "component": "Section",
+              "subcomponent": "div",
+              "invisible": true,
+              "items": [
+                {
+                  "id": "promo_video_ota_url",
+                  "component": "div",
+                  "content": "::OTA.primary_url"
+                },
+                {
+                  "id": "promo_video_fallback_url",
+                  "component": "div",
+                  "content": "::RideP2P.Global.const[PROMO_VIDEO_URL][::Language]"
+                },
+                {
+                  "id": "promo_video_lang",
+                  "component": "div",
+                  "content": "::Language"
+                },
+                {
+                  "id": "promo_video_title_text",
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][login_promo_video_title]"
+                },
+                {
+                  "id": "promo_video_loading_text",
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][login_promo_video_loading]"
+                },
+                {
+                  "id": "promo_video_err_text",
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][login_promo_video_error]"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bottomSheetItems": [],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/login-screen_handleClick.js"
+    }
+  ]
+}

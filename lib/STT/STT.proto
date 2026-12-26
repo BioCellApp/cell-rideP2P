@@ -1,0 +1,26 @@
+syntax = "proto3";
+package STT;
+
+// Generic speech-to-text: audio in, transcript text out.
+// Success emits nested STT.Transcribe.Result; failure emits STT.Error.
+message Transcribe
+{
+	message Result
+	{
+		string id = 1;
+		string text = 2;           // raw transcript
+	}
+	string id = 1;                 // request id, echoed back in Result
+	repeated float audio_data = 2; // 16kHz mono PCM float samples
+	string model_path = 3;         // optional; default "../bin/ggml-tiny.bin"
+	string language = 4;           // optional; whisper language hint e.g. "zh", "en", "auto"
+	string allowed_chars = 5;      // optional; allowed characters for grammar (e.g. "0123456789零一二三四五六七八九〇么两兩拐勾")
+}
+
+message Error
+{
+	string id = 1;
+	int32 err_code = 2;
+	string reason = 3;
+	string err_message = 4;
+}

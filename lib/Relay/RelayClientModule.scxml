@@ -1,0 +1,439 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early" name="RelayClient">
+    <state id="RelayClient">
+        <state id="RelayClient.Init">
+            <onentry>
+                <script>Bio.Cell.NewRNA({"name":"TCPsocket"})</script>
+                <script>Bio.Cell.NewRNA({"name":"FileIO"})</script>
+                <!-- Converter RNA: Ed25519 signing for the session authentication handshake -->
+                <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"Relay.proto"})</script>
+                <assign location="RelayConfig.default_list" expr='[{"host":"127.0.0.1","port":8161,"region":"local"}]'/>
+                <script>FileIO.Read({"filename":"./Global_Const.json","target":"RelayConfig.global_const"})</script>
+            </onentry>
+            <transition type="external" cond="::return.Bio.Cell.NewRNA" target="RelayClient.Standby">
+                <if cond="::RelayConfig.global_const[RELAY_SERVER_LIST][].length &gt; 0">
+                    <assign location="RelayConfig.default_list" expr="::RelayConfig.global_const[RELAY_SERVER_LIST]"/>
+                </if>
+            </transition>
+        </state>
+
+        <state id="RelayClient.Standby">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'idle'"/>
+                <send event="Relay.App.Ready"/>
+            </onentry>
+            <transition type="internal" event="Relay.Disconnect">
+                <send event="Relay.Disconnect.Result"/>
+            </transition>
+            <transition type="external" event="Relay.Connect" target="RelayClient.Connect">
+                <log label="Standby" expr="Relay.Connect(peer_id:::Relay.Connect.peer_id)"/>
+                <assign location="RelayConfig.peer_id" expr="::Relay.Connect.peer_id" />
+                <assign location="RelayConfig.retry_count" expr="0"/>
+                <assign location="RelayConfig.candidate_index" expr="0"/>
+                <if cond="::RelayConfig.default_list[].length &gt; 0">
+                    <assign location="RelayConfig.candidate_list" expr="::RelayConfig.default_list"/>
+                    <elseif cond="::RideP2P.Global.relay_list[].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.relay_list"/>
+                    <elseif cond="::RideP2P.Global.const[RELAY_SERVER_LIST][].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.const[RELAY_SERVER_LIST]"/>
+                    <else/>
+                    <assign location="RelayConfig.candidate_list" expr='[{"host":"::Relay.Connect.host","port":::Relay.Connect.port}]'/>
+                </if>
+            </transition>
+        </state>
+
+        <state id="RelayClient.Connect">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'connecting'"/>
+                <assign location="Temp.node" expr="::RelayConfig.candidate_list[::RelayConfig.candidate_index]"/>
+                <assign location="RelayConfig.host" expr="::Temp.node[host]"/>
+                <assign location="RelayConfig.port" expr="::Temp.node[port]"/>
+                <log label="RelayClient" expr="Connecting to host= ::RelayConfig.host  port= ::RelayConfig.port  index= ::RelayConfig.candidate_index"/>
+                <if cond="'::RelayConfig.host' != '' &amp;&amp; '::RelayConfig.port' != '' &amp;&amp; ::RelayConfig.port &gt; 0">
+                    <script>TCPsocket.Connect({"address": "::RelayConfig.host", "port": ::RelayConfig.port, "header_size": 0, "timeout_ms": 1500})</script>
+                    <else/>
+                    <log label="RelayClient" expr="Invalid host or port, aborting TCP connect"/>
+                    <send event="TCPsocket.Connect.Error">
+                        <param name="code" expr="400"/>
+                        <param name="message" expr="Invalid host or port"/>
+                    </send>
+                </if>
+            </onentry>
+            <!-- TCP up: enter authentication handshake; Connected is reached only after AuthResult(true) -->
+            <transition type="external" event="TCPsocket.Connect.Result" target="RelayClient.Authenticating">
+            </transition>
+            <transition type="external" event="TCPsocket.Connect.Error" target="RelayClient.Connect" cond="::RelayConfig.candidate_index + 1 ＜ ::RelayConfig.candidate_list[].length">
+                <assign location="RelayConfig.candidate_index" expr="::RelayConfig.candidate_index + 1"/>
+                <log label="RelayClient" expr="Node unreachable, trying next candidate index= ::RelayConfig.candidate_index"/>
+            </transition>
+            <transition type="external" event="TCPsocket.Connect.Error" target="RelayClient.Disconnected">
+                <send event="TCPsocket.Connect.Error">
+                    <param name="code" expr="::TCPsocket.Connect.Error.code"/>
+                    <param name="message" expr="::TCPsocket.Connect.Error.message"/>
+                </send>
+            </transition>
+            <transition type="external" event="Relay.Disconnect" target="RelayClient.Disconnecting"/>
+        </state>
+
+        <!-- Session authentication handshake: TCP is up, identity not yet verified.
+             Only AuthResult(true) may enter Connected; auth failure or kick goes to
+             Standby without the auto-reconnect timer to prevent two-device kick loops. -->
+        <state id="RelayClient.Authenticating">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'authenticating'"/>
+                <script>TCPsocket.StartReceive</script>
+                <send event="Timer.Set">
+                    <param name="id" expr="AuthTimeoutTimer"/>
+                    <param name="interval" expr="10000"/>
+                </send>
+            </onentry>
+
+            <!-- Answer the server nonce: sign auth|<nonce>|<peer_id>|<device_fp> with my_privkey.
+                 The device fingerprint is Base64(HMAC_SHA256("cell-ridep2p-device-v1", deviceId)),
+                 matching the value BackupIdentityReq stores in the registry. -->
+            <transition type="internal" event="Relay.S2C.AuthChallenge">
+                <assign location="Temp.auth_device_fp" expr="''"/>
+                <if cond="'::RideP2P.User.deviceId' != ''">
+                    <assign location="Temp.device_salt" expr="cell-ridep2p-device-v1"/>
+                    <script>Converter.Push({"type":"HMAC_SHA256","key_model":"Temp.device_salt","model_list":[{"src":"RideP2P.User.deviceId","target":"Temp.auth_device_raw"}]})</script>
+                    <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.auth_device_raw","target":"Temp.auth_device_fp"}]})</script>
+                </if>
+                <assign location="Temp.auth_msg" expr="auth|::Relay.S2C.AuthChallenge.nonce|::RelayConfig.peer_id|::Temp.auth_device_fp"/>
+                <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                <if cond="::my_privkey[].length &gt; 40">
+                    <script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "my_privkey", "target": "Temp.my_ed_seed"}]})</script>
+                </if>
+                <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.auth_msg","target":"Temp.auth_sig_raw"}]})</script>
+                <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.auth_sig_raw","target":"Temp.auth_sig_b64"}]})</script>
+                <send event="Relay.C2S.KeepAlive">
+                    <param name="peer_id" expr="::RelayConfig.peer_id"/>
+                    <param name="language" expr="::RideP2P.User.language"/>
+                    <param name="pubkey" expr="::my_pubkey"/>
+                    <param name="signature" expr="::Temp.auth_sig_b64"/>
+                    <param name="device_id" expr="::Temp.auth_device_fp"/>
+                </send>
+            </transition>
+
+            <!-- Serialize the signed KeepAlive over TCP -->
+            <transition type="internal" event="Relay.C2S.KeepAlive">
+                <script>Relay.C2S.KeepAlive</script>
+            </transition>
+
+            <!-- Authenticated: only now may the session enter Connected -->
+            <transition type="external" event="Relay.S2C.AuthResult" cond="::Relay.S2C.AuthResult.success == true" target="RelayClient.Connected"/>
+
+            <!-- Rejected (AUTH_FAILED / DEVICE_MISMATCH): drop TCP and park in
+                 AuthRejected (no Relay.App.Ready, so the login gate cannot re-fire
+                 Connect). The network AuthResult event already broadcast within
+                 this Cell; re-sending it would double-fire the app handler. -->
+            <transition type="external" event="Relay.S2C.AuthResult" target="RelayClient.AuthRejected">
+                <log label="RelayAuth" expr="[RelayClient] AuthResult rejected reason= ::Relay.S2C.AuthResult.reason"/>
+                <script>TCPsocket.Disconnect</script>
+            </transition>
+
+            <!-- Kicked by server (replaced session / device rebound): park in AuthRejected -->
+            <transition type="external" event="Relay.S2C.SessionKicked" target="RelayClient.AuthRejected">
+                <log label="RelayAuth" expr="[RelayClient] SessionKicked reason= ::Relay.S2C.SessionKicked.reason"/>
+                <script>TCPsocket.Disconnect</script>
+            </transition>
+
+            <!-- Challenge/result never arrived within 10s: park in AuthRejected.
+                 This is a synthetic notice (no network event exists), so the
+                 AuthResult notification is sent once with success=false. -->
+            <transition type="external" event="Timer.Timeout.AuthTimeoutTimer" target="RelayClient.AuthRejected">
+                <log label="RelayAuth" expr="[RelayClient] AuthTimeout: no AuthResult within 10s"/>
+                <script>TCPsocket.Disconnect</script>
+                <send event="Relay.S2C.AuthResult">
+                    <param name="success" expr="false"/>
+                    <param name="reason" expr="AUTH_TIMEOUT"/>
+                </send>
+            </transition>
+
+            <transition type="external" event="TCPsocket.Service.ConnectionClosed" target="RelayClient.Disconnected">
+                <send event="TCPsocket.Service.ConnectionClosed"/>
+            </transition>
+            <transition type="external" event="TCPsocket.Connect.Error" target="RelayClient.Disconnected">
+                <send event="TCPsocket.Service.ConnectionClosed"/>
+            </transition>
+            <transition type="external" event="Relay.Disconnect" target="RelayClient.Disconnecting"/>
+            <onexit>
+                <send event="Timer.Cancel">
+                    <param name="id" expr="AuthTimeoutTimer"/>
+                </send>
+            </onexit>
+        </state>
+
+        <state id="RelayClient.Connected">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'connected'"/>
+                <assign location="RelayConfig.retry_count" expr="0"/>
+                <!-- The signed KeepAlive was already sent from Authenticating and the
+                     server verified it; periodic keepalives only renew the session. -->
+                <send event="Timer.Set">
+                    <param name="id" expr="KeepaliveTimer"/>
+                    <param name="interval" expr="180000"/>
+                    <param name="period" expr="true"/>
+                </send>
+                <send event="Relay.Connect.Result"/>
+            </onentry>
+
+            <!-- Identity hot-switch: a different peer_id must redo the full
+                 Challenge-Response handshake on a fresh TCP connection -->
+            <transition type="internal" event="Relay.Connect" cond="'::Relay.Connect.peer_id' == '::RelayConfig.peer_id'">
+                <send event="Relay.Connect.Result"/>
+            </transition>
+            <!-- Hot-switch goes through Disconnecting first and only connects
+                 after the old socket reports closed, so a late ConnectionClosed
+                 from the old line cannot tear down the new connection -->
+            <transition type="external" event="Relay.Connect" cond="'::Relay.Connect.peer_id' != '' &amp;&amp; '::Relay.Connect.peer_id' != '::RelayConfig.peer_id'" target="RelayClient.Disconnecting">
+                <log label="RelayClient" expr="peer_id hot-switch ::RelayConfig.peer_id -> ::Relay.Connect.peer_id, disconnecting first"/>
+                <assign location="RelayConfig.pending_reconnect" expr="true"/>
+                <assign location="RelayConfig.peer_id" expr="::Relay.Connect.peer_id"/>
+                <assign location="RelayConfig.retry_count" expr="0"/>
+                <assign location="RelayConfig.candidate_index" expr="0"/>
+                <if cond="::RelayConfig.default_list[].length &gt; 0">
+                    <assign location="RelayConfig.candidate_list" expr="::RelayConfig.default_list"/>
+                    <elseif cond="::RideP2P.Global.relay_list[].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.relay_list"/>
+                    <elseif cond="::RideP2P.Global.const[RELAY_SERVER_LIST][].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.const[RELAY_SERVER_LIST]"/>
+                    <else/>
+                    <assign location="RelayConfig.candidate_list" expr='[{"host":"::Relay.Connect.host","port":::Relay.Connect.port}]'/>
+                </if>
+            </transition>
+
+            <!-- Kicked while Connected (replaced by same-device reconnect or recovery rebind):
+                 park in AuthRejected without auto-reconnect to avoid a two-device kick loop.
+                 The network SessionKicked event already broadcast within this Cell;
+                 re-sending it would double-fire the app handler. -->
+            <transition type="external" event="Relay.S2C.SessionKicked" target="RelayClient.AuthRejected">
+                <log label="RelayAuth" expr="[RelayClient] SessionKicked while connected reason= ::Relay.S2C.SessionKicked.reason"/>
+                <script>TCPsocket.Disconnect</script>
+            </transition>
+
+            <!-- Periodic keepalive: use <send> to ensure Bio.Cell.Current.Event matches -->
+            <transition type="internal" event="Timer.Timeout.KeepaliveTimer">
+                <send event="Relay.C2S.KeepAlive">
+                    <param name="peer_id" expr="::RelayConfig.peer_id"/>
+                    <param name="language" expr="::RideP2P.User.language"/>
+                </send>
+            </transition>
+
+            <!-- High-level send API: wrap and serialize CiphertextForward -->
+            <transition type="internal" event="Relay.SendCiphertext">
+                <send event="Relay.C2S.CiphertextForward">
+                    <param name="sender" expr="::RelayConfig.peer_id"/>
+                    <param name="target" expr="::Relay.SendCiphertext.target"/>
+                    <param name="payload" expr="::Relay.SendCiphertext.payload"/>
+                    <param name="iv" expr="::Relay.SendCiphertext.iv"/>
+                </send>
+            </transition>
+
+            <!-- Serialize all outgoing Relay.C2S.* messages via TCPsocket C++ binding -->
+            <transition type="internal" event="Relay.C2S.KeepAlive">
+                <log label="RELAY_DBG" expr="[RelayClient] C2S.KeepAlive sending peer_id= ::RelayConfig.peer_id"/>
+                <script>Relay.C2S.KeepAlive</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.SyncCredit">
+                <script>Relay.C2S.SyncCredit</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.UpdateCredit">
+                <script>Relay.C2S.UpdateCredit</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.PenaltyReceiptSubmit">
+                <script>Relay.C2S.PenaltyReceiptSubmit</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.PenaltyReceiptQuery">
+                <script>Relay.C2S.PenaltyReceiptQuery</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.PenaltyReceiptRebuttal">
+                <script>Relay.C2S.PenaltyReceiptRebuttal</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.CiphertextForward">
+                <script>Relay.C2S.CiphertextForward</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.PlaintextBroadcast">
+                <script>Relay.C2S.PlaintextBroadcast</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.BackupIdentityReq">
+                <script>Relay.C2S.BackupIdentityReq</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.RecoverIdentityReq">
+                <script>Relay.C2S.RecoverIdentityReq</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.RatingSync">
+                <script>Relay.C2S.RatingSync</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.BroadcastSecure">
+                <script>Relay.C2S.BroadcastSecure</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.UpdateSleepProfile">
+                <log label="RELAY_DBG" expr="[RelayClient] C2S.UpdateSleepProfile sending is_driver= ::Relay.C2S.UpdateSleepProfile.is_driver  lat= ::Relay.C2S.UpdateSleepProfile.latitude  peer= ::RelayConfig.peer_id"/>
+                <script>Relay.C2S.UpdateSleepProfile</script>
+            </transition>
+            <transition type="internal" event="Relay.C2S.GetActiveOrders">
+                <script>Relay.C2S.GetActiveOrders</script>
+            </transition>
+            <!-- Offline mailbox ACK: sent by P2PNetwork after successful decrypt/dispatch -->
+            <transition type="internal" event="Relay.C2S.OfflineMailAck">
+                <script>Relay.C2S.OfflineMailAck</script>
+            </transition>
+            <!-- R4: Receive S2C.PlaintextBroadcast → dispatch as inner_type event -->
+            <transition type="internal" event="Relay.S2C.PlaintextBroadcast">
+                <log label="R4" expr="[::Bio.Cell.uuid] PlaintextBroadcast received: inner_type=::Relay.S2C.PlaintextBroadcast.inner_type sender=::Relay.S2C.PlaintextBroadcast.sender"/>
+                <assign location="Relay.Event.sender" expr="::Relay.S2C.PlaintextBroadcast.sender"/>
+                <assign location="Relay.Event.payload" expr="::Relay.S2C.PlaintextBroadcast.payload"/>
+                
+                <!-- Dynamically dispatch based on inner_type (e.g. Relay.RideQuery, Relay.RideRequest) -->
+                <send event="::Relay.S2C.PlaintextBroadcast.inner_type">
+                    <param name="@payload" expr="::Relay.S2C.PlaintextBroadcast.payload"/>
+                </send>
+            </transition>
+
+            <!-- OTA A3: config snapshot from Relay → store for OTA orchestration -->
+            <transition type="internal" event="Relay.S2C.ConfigSync">
+                <log label="ConfigSync" expr="[::Bio.Cell.uuid] ota_url=::Relay.S2C.ConfigSync.ota_url nodes=::Relay.S2C.ConfigSync.relay_list[].length"/>
+                <assign location="RideP2P.Global.const[OTA_URL]" expr="::Relay.S2C.ConfigSync.ota_url"/>
+                <assign location="RideP2P.Global.relay_list" expr="::Relay.S2C.ConfigSync.relay_list"/>
+            </transition>
+
+
+            <!-- Involuntary disconnect: connection lost or error — do NOT send Relay.Disconnect
+                 (that event is for intentional/graceful disconnect only).
+                 Fire Relay.ConnectionLost via ForwardEvent so parent cell can detect the disconnect.
+                 Entering Disconnected state starts RelayTimer for auto-reconnect. -->
+            <transition type="external" event="TCPsocket.Connect.Error" target="RelayClient.Disconnected">
+                <send event="TCPsocket.Service.ConnectionClosed"/>
+            </transition>
+            <transition type="external" event="TCPsocket.Service.ConnectionClosed" target="RelayClient.Disconnected">
+                <send event="TCPsocket.Service.ConnectionClosed"/>
+            </transition>
+            <transition type="external" event="Relay.Disconnect" target="RelayClient.Disconnecting"/>
+            <onexit>
+                <send event="Timer.Cancel">
+                    <param name="id" expr="KeepaliveTimer"/>
+                </send>
+            </onexit>
+        </state>
+
+        <!-- Terminal park after auth rejection / kick / timeout.
+             Deliberately does NOT send Relay.App.Ready on entry, so the
+             RelayGate in the app layer cannot immediately re-fire Relay.Connect
+             into an infinite reconnect loop. Only an explicit external
+             Relay.Connect (fresh login) or Relay.Disconnect can leave. -->
+        <state id="RelayClient.AuthRejected">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'auth_rejected'"/>
+            </onentry>
+            <transition type="external" event="Relay.Connect" target="RelayClient.Connect">
+                <assign location="RelayConfig.peer_id" expr="::Relay.Connect.peer_id"/>
+                <assign location="RelayConfig.retry_count" expr="0"/>
+                <assign location="RelayConfig.candidate_index" expr="0"/>
+                <if cond="::RelayConfig.default_list[].length &gt; 0">
+                    <assign location="RelayConfig.candidate_list" expr="::RelayConfig.default_list"/>
+                    <elseif cond="::RideP2P.Global.relay_list[].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.relay_list"/>
+                    <elseif cond="::RideP2P.Global.const[RELAY_SERVER_LIST][].length &gt; 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.const[RELAY_SERVER_LIST]"/>
+                    <else/>
+                    <assign location="RelayConfig.candidate_list" expr='[{"host":"::Relay.Connect.host","port":::Relay.Connect.port}]'/>
+                </if>
+                <log label="RelayClient" expr="Explicit reconnect from AuthRejected."/>
+            </transition>
+            <transition type="external" event="Relay.Disconnect" target="RelayClient.Standby">
+                <send event="Relay.Disconnect.Result"/>
+            </transition>
+        </state>
+
+        <state id="RelayClient.Disconnected">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'retrying'"/>
+                <!-- Exponential backoff: 5s -> 10s -> 20s -> 40s -> 80s -> 160s -> 300s cap (matches legacy C++ retry) -->
+                <assign location="RelayConfig.retry_count" expr="::(::RelayConfig.retry_count + 1)"/>
+                <assign location="RelayConfig.retry_delay_s" expr="::(::RelayConfig.retry_count == 1 ? 5 : ::(::RelayConfig.retry_count == 2 ? 10 : ::(::RelayConfig.retry_count == 3 ? 20 : ::(::RelayConfig.retry_count == 4 ? 40 : ::(::RelayConfig.retry_count == 5 ? 80 : ::(::RelayConfig.retry_count == 6 ? 160 : 300))))))"/>
+                <log label="RelayClient" expr="Disconnected. Starting auto-reconnect timer (::RelayConfig.retry_delay_s s)..."/>
+                <send event="Timer.Set">
+                    <param name="id" expr="RelayTimer"/>
+                    <param name="interval" expr="::(::RelayConfig.retry_delay_s * 1000)"/>
+                </send>
+            </onentry>
+            <!-- Auto-reconnect triggered by timer: reset candidate list and re-poll from the start -->
+            <transition type="external" event="Timer.Timeout.RelayTimer" target="RelayClient.Connect">
+                <assign location="RelayConfig.candidate_index" expr="0"/>
+                <if cond="::RelayConfig.candidate_list[].length == 0">
+                    <if cond="::RideP2P.Global.relay_list[].length ＞ 0">
+                        <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.relay_list"/>
+                        <elseif cond="::RideP2P.Global.const[RELAY_SERVER_LIST][].length ＞ 0"/>
+                        <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.const[RELAY_SERVER_LIST]"/>
+                        <else/>
+                        <assign location="RelayConfig.candidate_list" expr="::RelayConfig.default_list"/>
+                    </if>
+                </if>
+                <log label="RelayClient" expr="Attempting to reconnect..."/>
+            </transition>
+            <!-- Manual reconnect command -->
+            <transition type="external" event="Relay.Connect" target="RelayClient.Connect">
+                <assign location="RelayConfig.peer_id" expr="::Relay.Connect.peer_id"/>
+                <assign location="RelayConfig.retry_count" expr="0"/>
+                <assign location="RelayConfig.candidate_index" expr="0"/>
+                <if cond="::RelayConfig.default_list[].length ＞ 0">
+                    <assign location="RelayConfig.candidate_list" expr="::RelayConfig.default_list"/>
+                    <elseif cond="::RideP2P.Global.relay_list[].length ＞ 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.relay_list"/>
+                    <elseif cond="::RideP2P.Global.const[RELAY_SERVER_LIST][].length ＞ 0"/>
+                    <assign location="RelayConfig.candidate_list" expr="::RideP2P.Global.const[RELAY_SERVER_LIST]"/>
+                    <else/>
+                    <assign location="RelayConfig.candidate_list" expr='[{"host":"::Relay.Connect.host","port":::Relay.Connect.port}]'/>
+                </if>
+                <log label="RelayClient" expr="Manual reconnect commanded."/>
+            </transition>
+            <!-- Cancel reconnect if explicitly disconnected -->
+            <transition type="external" event="Relay.Disconnect" target="RelayClient.Standby">
+                <send event="Relay.Disconnect.Result"/>
+            </transition>
+            <onexit>
+                <send event="Timer.Cancel">
+                    <param name="id" expr="RelayTimer"/>
+                </send>
+            </onexit>
+        </state>
+
+        <state id="RelayClient.Disconnecting">
+            <onentry>
+                <assign location="RideP2P.Global.relay_state" expr="'disconnecting'"/>
+                <log label="RelayClient" expr="Disconnecting: sending TCPsocket.Disconnect event and starting DisconnectTimer (1000ms)..."/>
+                <send event="TCPsocket.Disconnect"/>
+                <send event="Timer.Set">
+                    <param name="id" expr="DisconnectTimer"/>
+                    <param name="interval" expr="1000"/>
+                </send>
+            </onentry>
+            <transition type="internal" event="TCPsocket.Disconnect">
+                <script>TCPsocket.Disconnect</script>
+            </transition>
+            <transition type="external" event="TCPsocket.Service.ConnectionClosed" target="RelayClient.Standby" cond="::RelayConfig.pending_reconnect != true">
+                <log label="RelayClient" expr="TCPsocket disconnected cleanly via ConnectionClosed"/>
+                <send event="Relay.Disconnect.Result"/>
+            </transition>
+            <transition type="external" event="TCPsocket.Service.ConnectionClosed" target="RelayClient.Connect" cond="::RelayConfig.pending_reconnect == true">
+                <log label="RelayClient" expr="Old line closed; proceeding with pending hot-switch reconnect"/>
+                <assign location="RelayConfig.pending_reconnect" expr="false"/>
+            </transition>
+            <transition type="external" event="Timer.Timeout.DisconnectTimer" target="RelayClient.Standby" cond="::RelayConfig.pending_reconnect != true">
+                <log label="RelayClient" expr="DisconnectTimer timeout (1000ms), continuing disconnect result"/>
+                <send event="Relay.Disconnect.Result"/>
+            </transition>
+            <transition type="external" event="Timer.Timeout.DisconnectTimer" target="RelayClient.Connect" cond="::RelayConfig.pending_reconnect == true">
+                <log label="RelayClient" expr="DisconnectTimer timeout with pending reconnect; connecting anyway"/>
+                <assign location="RelayConfig.pending_reconnect" expr="false"/>
+            </transition>
+            <onexit>
+                <send event="Timer.Cancel">
+                    <param name="id" expr="DisconnectTimer"/>
+                </send>
+            </onexit>
+        </state>
+        <transition type="external" event="Bio.Cell.Destroyed" target="RelayClient.Final_1"/>
+    </state>
+    <final id="RelayClient.Final_1"/>
+</scxml>

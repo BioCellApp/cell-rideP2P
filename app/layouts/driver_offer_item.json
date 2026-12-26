@@ -1,0 +1,152 @@
+{
+  "id": "::DriverOffers.offer_driver_id",
+  "style": "padding: 14px 16px; margin: 8px 0; background: rgba(255,255,255,0.06); border-radius: 12px; border-left: 3px solid var(--color-primary);",
+  "component": "Section",
+  "subcomponent": "div",
+  "items": [
+    {
+      "component": "div",
+      "style": "font-size: 0.8rem; color: var(--color(--text-muted)); margin-bottom: 4px;",
+      "content": "::RideP2P.Language[::Language][rating_driver_name]"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 1rem; font-weight: 600; color: rgba(255,255,255,0.9); margin-bottom: 8px;",
+      "content": "::DriverOffers.offer_driver_name"
+    },
+    {
+      "id": "offer_plate_row",
+      "component": "Section",
+      "subcomponent": "div",
+      "invisible": "::(::DriverOffers.offer_plate == '')",
+      "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;",
+      "items": [
+        {
+          "component": "span",
+          "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+          "content": "::RideP2P.Language[::Language][order_confirmed_plate]"
+        },
+        {
+          "id": "offer_plate_number",
+          "component": "span",
+          "style": "font-size: 1rem; font-weight: 700; color: rgba(255,255,255,0.9); font-family: monospace;",
+          "content": "::DriverOffers.offer_plate"
+        }
+      ]
+    },
+    {
+      "id": "offer_penalty_badge",
+      "component": "div",
+      "invisible": "::(!::DriverOffers.offer_penalty_visible)",
+      "style": "display: inline-block; padding: 2px 10px; margin-bottom: 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: rgba(229, 57, 53, 0.18); border: 1px solid rgba(229, 57, 53, 0.55); color: #EF5350;",
+      "content": "::DriverOffers.offer_penalty_badge_text"
+    },
+    {
+      "id": "offer_remark_display",
+      "component": "div",
+      "style": "font-size: 0.85rem; color: rgba(255,255,255,0.75); margin-bottom: 10px;",
+      "content": "::RideP2P.Language[::Language][offer_driver_remark_label] ::DriverOffers.offer_remark",
+      "invisible": "::(::DriverOffers.offer_remark == '')"
+    },
+    {
+      "id": "offer_eta_display",
+      "component": "div",
+      "style": "display: inline-block; padding: 4px 12px; margin-bottom: 12px; border-radius: 9999px; font-size: 0.85rem; font-weight: 600; background: linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(5, 150, 105, 0.35) 100%); color: #34D399; border: 1px solid rgba(52, 211, 153, 0.4); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); backdrop-filter: blur(4px);",
+      "content": "::RideP2P.Language[::Language][offer_eta_text] ::DriverOffers.offer_eta_val ::RideP2P.Language[::Language][offer_eta_unit]"
+    },
+    {
+      "id": "offer_price_number_double",
+      "component": "div",
+      "style": "font-size: 1.3rem; font-weight: 800; color: var(--color-primary); margin-bottom: 8px;",
+      "content": "$ #::DriverOffers.offer_price#"
+    },
+    {
+      "id": "offer_price_detail_section",
+      "component": "Section",
+      "subcomponent": "div",
+      "invisible": "::(!::DriverOffers.offer_discount_visible)",
+      "style": "display: flex; align-items: center; gap: 4px; font-size: 0.8rem; color: rgba(255,255,255,0.6); margin-bottom: 8px;",
+      "items": [
+        {
+          "id": "offer_original_price_number_double",
+          "component": "span",
+          "content": "#::DriverOffers.offer_original_price#"
+        },
+        {
+          "id": "offer_original_price_label",
+          "component": "span",
+          "content": "::RideP2P.Language[::Language][offer_original_price_label]"
+        },
+        {
+          "id": "offer_discount_percent_display",
+          "component": "span",
+          "content": "::DriverOffers.offer_discount_percent"
+        },
+        {
+          "id": "offer_discount_label",
+          "component": "span",
+          "content": "::RideP2P.Language[::Language][offer_discount_label]"
+        }
+      ]
+    },
+    {
+      "id": "offer_vehicle_photos",
+      "component": "Section",
+      "subcomponent": "div",
+      "invisible": "::(!::DriverOffers.offer_has_photos)",
+      "style": "display: flex; gap: 10px; margin-bottom: 12px;",
+      "items": [
+        {
+          "id": "offer_front_photo_box",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::DriverOffers.offer_has_front_photo)",
+          "style": "flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(0,0,0,0.25); padding: 6px; border-radius: 8px;",
+          "items": [
+            {
+              "id": "offer_front_photo_img",
+              "component": "img",
+              "alt": "Front Photo",
+              "src": "::DriverOffers.offer_front_photo",
+              "style": "width: 100%; height: 84px; object-fit: cover; border-radius: 6px;"
+            },
+            {
+              "id": "offer_front_photo_label",
+              "component": "span",
+              "style": "font-size: 0.72rem; color: rgba(255,255,255,0.75);",
+              "content": "::RideP2P.Language[::Language][register_car_front]"
+            }
+          ]
+        },
+        {
+          "id": "offer_rear_photo_box",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::DriverOffers.offer_has_rear_photo)",
+          "style": "flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(0,0,0,0.25); padding: 6px; border-radius: 8px;",
+          "items": [
+            {
+              "id": "offer_rear_photo_img",
+              "component": "img",
+              "alt": "Rear Photo",
+              "src": "::DriverOffers.offer_rear_photo",
+              "style": "width: 100%; height: 84px; object-fit: cover; border-radius: 6px;"
+            },
+            {
+              "id": "offer_rear_photo_label",
+              "component": "span",
+              "style": "font-size: 0.72rem; color: rgba(255,255,255,0.75);",
+              "content": "::RideP2P.Language[::Language][register_car_side]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accept_driver_btn",
+      "component": "button",
+      "style": "width: 100%; padding: 12px; border-radius: 8px; font-weight: 600; text-transform: none; letter-spacing: 0.5px; transition: all 0.2s; background: var(--color-primary); color: #ffffff;",
+      "content": "::RideP2P.Language[::Language][passenger_waiting_select_driver]"
+    }
+  ]
+}

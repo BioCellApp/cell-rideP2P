@@ -1,0 +1,645 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "id": "about_page_container",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "position: fixed; inset: 0; z-index: 1000; overflow-y: auto; background: #151716; padding: calc(max(2.2rem, calc(env(safe-area-inset-top, 0px) + 8px)) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 32px);",
+      "items": [
+        {
+          "component": "Section",
+          "id": "about_header",
+          "subcomponent": "div",
+          "style": "display: flex; align-items: center; gap: 12px; margin-bottom: 20px;",
+          "items": [
+            {
+              "id": "btn_back_about",
+              "component": "IconButton",
+              "iconized": true,
+              "icon": "mdi-arrow-left",
+              "style": "position:absolute; font-size: 1.5rem; color: white;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_title]",
+              "style": "font-size: 1.35rem; font-weight: 800; color: #ffffff;text-align:center; width:100%;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_vision_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_vision_title]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_vision_desc]",
+              "style": "font-size: 0.92rem; line-height: 1.7; color: #cfd8dc; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_features_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_features_title]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_features_list_f1]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_features_list_f2]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][about_features_list_f3]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_features_list_f5]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][about_features_list_f6]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_features_list_f7]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_tech_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_tech_title]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_tech_p2p]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_tech_crypto]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_tech_voice]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_safety_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_safety_title]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_safety_points_p1]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_safety_points_p2]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_safety_points_p3]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][about_safety_points_p4]",
+              "style": "font-size: 0.92rem; line-height: 1.8; color: #cfd8dc; padding: 4px 0; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_credit_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][title_credit_score_overview]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_score_row",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; padding: 10px 14px; border-radius: 14px; background: rgba(74, 222, 128, 0.12); border: 1px solid rgba(74, 222, 128, 0.5);",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][about_current_credit_score]",
+                  "style": "font-size: 0.95rem; font-weight: 700; color: #a7f3c9; letter-spacing: 0.5px;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_credit_score_Number_Integer",
+                  "content": "#::RideP2P.User.credit#",
+                  "style": "font-size: 2.4rem; font-weight: 900; color: #4ade80; text-align:right; line-height: 1; text-shadow: 0 0 12px rgba(74, 222, 128, 0.6);"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_tier_row",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][about_current_credit_tier]",
+                  "style": "font-size: 0.85rem; color: #90a4ae;"
+                },
+                {
+                  "component": "div",
+                  "content": "::RideP2P.About.Tier",
+                  "style": "font-size: 0.9rem; font-weight: 600; color: #ffffff; text-align:right;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_multiplier_row",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][common_current_multiplier]",
+                  "style": "font-size: 0.85rem; color: #90a4ae;"
+                },
+                {
+                  "component": "div",
+                  "content": "::RideP2P.About.Multiplier",
+                  "style": "font-size: 0.9rem; font-weight: 600; color: #ffffff; text-align:right;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_next_row",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; padding: 4px 0; margin-bottom: 10px;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][common_next_tier]",
+                  "style": "font-size: 0.85rem; color: #90a4ae;"
+                },
+                {
+                  "component": "div",
+                  "content": "::RideP2P.About.NextTier",
+                  "style": "font-size: 0.9rem; font-weight: 600; color: #ffffff; text-align:right;"
+                }
+              ]
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_col_action]",
+              "style": "font-size: 0.9rem; font-weight: 700; color: #ffffff; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; margin-bottom: 6px;"
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_complete",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_complete]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc;"
+                },
+                {
+                  "component": "div",
+                  "content": "+1.0",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #4ade80;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_qr",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_qr_scan]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc; text-align:left;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_credit_rule_qr_value",
+                  "content": "+::RideP2P.Global.const[CREDIT_QR_SCAN_BONUS]",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #4ade80;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_voice",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_voice_verify]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc; text-align:left;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_credit_rule_voice_value",
+                  "content": "+::RideP2P.Global.const[CREDIT_VOICE_VERIFY_BONUS]",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #4ade80;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_guardian",
+              "subcomponent": "div",
+              "invisible": true,
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_guardian]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc; text-align:left;"
+                },
+                {
+                  "component": "div",
+                  "content": "+0.5",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #4ade80;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_milestone",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_milestone]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc; text-align:left;"
+                },
+                {
+                  "component": "div",
+                  "content": "+5.0",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #4ade80;"
+                }
+              ]
+            },
+            {
+              "component": "Section",
+              "id": "about_credit_rule_cancel",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][credit_table_action_cancel]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc; text-align:left;"
+                },
+                {
+                  "component": "div",
+                  "content": "-5.0",
+                  "style": "font-size: 0.85rem; font-weight: 700; color: #f87171;"
+                }
+              ]
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_hint_title]",
+              "style": "font-size: 0.9rem; font-weight: 700; color: #ffffff; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; margin-top: 8px; margin-bottom: 6px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_hint_resurrection]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_hint_sync]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_hint_no_appeal]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_rule_title]",
+              "style": "font-size: 0.9rem; font-weight: 700; color: #ffffff; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; margin-top: 8px; margin-bottom: 6px;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_premium_20]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_premium_10]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_premium_5]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_standard]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][credit_table_pricing_discount]",
+              "style": "font-size: 0.82rem; line-height: 1.7; color: #90a4ae; padding: 2px 0; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "Section",
+          "id": "about_sim_card",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][reputation_simulator_title]",
+              "style": "font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 10px;"
+            },
+            {
+              "component": "div",
+              "id": "i18n_tier_gold",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][reputation_sim_tier_gold]"
+            },
+            {
+              "component": "div",
+              "id": "i18n_tier_silver",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][reputation_sim_tier_silver]"
+            },
+            {
+              "component": "div",
+              "id": "i18n_tier_bronze",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][reputation_sim_tier_bronze]"
+            },
+            {
+              "component": "div",
+              "id": "i18n_tier_risk",
+              "invisible": true,
+              "content": "::RideP2P.Language[::Language][reputation_sim_tier_risk]"
+            },
+            {
+              "component": "div",
+              "id": "const_qr_scan_bonus",
+              "invisible": true,
+              "content": "::RideP2P.Global.const[CREDIT_QR_SCAN_BONUS]"
+            },
+            {
+              "component": "div",
+              "id": "const_voice_verify_bonus",
+              "invisible": true,
+              "content": "::RideP2P.Global.const[CREDIT_VOICE_VERIFY_BONUS]"
+            },
+            {
+              "component": "Section",
+              "id": "about_sim_rides_row",
+              "subcomponent": "div",
+              "style": "display: flex; align-items: center; justify-content: space-between; margin-top: 6px;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][reputation_sim_total_rides]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_sim_rides_value",
+                  "content": "::RideP2P.About.Sim.rides",
+                  "style": "font-size: 0.9rem; font-weight: 800; color: #4ade80; min-width: 32px; text-align: right;"
+                }
+              ]
+            },
+            {
+              "component": "v-slider",
+              "id": "about_sim_rides",
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "value": "::RideP2P.About.Sim.rides",
+              "color": "primary"
+            },
+            {
+              "component": "Section",
+              "id": "about_sim_scans_row",
+              "subcomponent": "div",
+              "style": "display: flex; align-items: center; justify-content: space-between; margin-top: 6px;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][reputation_sim_scan_count]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_sim_scans_value",
+                  "content": "::RideP2P.About.Sim.scans",
+                  "style": "font-size: 0.9rem; font-weight: 800; color: #4ade80; min-width: 32px; text-align: right;"
+                }
+              ]
+            },
+            {
+              "component": "v-slider",
+              "id": "about_sim_scans",
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "value": "::RideP2P.About.Sim.scans",
+              "color": "primary"
+            },
+            {
+              "component": "Section",
+              "id": "about_sim_voices_row",
+              "subcomponent": "div",
+              "style": "display: flex; align-items: center; justify-content: space-between; margin-top: 6px;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][reputation_sim_voice_count]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_sim_voices_value",
+                  "content": "::RideP2P.About.Sim.voices",
+                  "style": "font-size: 0.9rem; font-weight: 800; color: #4ade80; min-width: 32px; text-align: right;"
+                }
+              ]
+            },
+            {
+              "component": "v-slider",
+              "id": "about_sim_voices",
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "value": "::RideP2P.About.Sim.voices",
+              "color": "primary"
+            },
+            {
+              "component": "Section",
+              "id": "about_sim_guardians_row",
+              "subcomponent": "div",
+              "invisible": true,
+              "style": "display: flex; align-items: center; justify-content: space-between; margin-top: 6px;",
+              "items": [
+                {
+                  "component": "div",
+                  "content": "::RideP2P.Language[::Language][reputation_sim_guardian_count]",
+                  "style": "font-size: 0.85rem; color: #cfd8dc;"
+                },
+                {
+                  "component": "div",
+                  "id": "about_sim_guardians_value",
+                  "content": "::RideP2P.About.Sim.guardians",
+                  "style": "font-size: 0.9rem; font-weight: 800; color: #4ade80; min-width: 32px; text-align: right;"
+                }
+              ]
+            },
+            {
+              "component": "v-slider",
+              "id": "about_sim_guardians",
+              "min": 0,
+              "max": 20,
+              "step": 1,
+              "value": "::RideP2P.About.Sim.guardians",
+              "color": "primary",
+              "invisible": true
+            },
+            {
+              "component": "v-btn",
+              "id": "about_sim_reset",
+              "content": "::RideP2P.Language[::Language][reputation_sim_reset]",
+              "style": "background: rgba(255,255,255,0.08); color: #fff; border-radius: 12px; text-transform: none; margin-top: 8px;",
+              "color": "white"
+            },
+            {
+              "component": "Section",
+              "id": "about_sim_result",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.1);",
+              "items": [
+                {
+                  "component": "Section",
+                  "id": "about_sim_result_score_col",
+                  "subcomponent": "div",
+                  "items": [
+                    {
+                      "component": "div",
+                      "id": "about_sim_result_score_label",
+                      "content": "::RideP2P.Language[::Language][reputation_sim_result_score]",
+                      "style": "font-size: 0.75rem; color: #607d8b;"
+                    },
+                    {
+                      "component": "div",
+                      "id": "about_sim_result_score",
+                      "content": "::RideP2P.About.SimResultText",
+                      "style": "font-size: 1.1rem; font-weight: 700; color: #90a4ae;"
+                    }
+                  ]
+                },
+                {
+                  "component": "Section",
+                  "id": "about_sim_result_tier_col",
+                  "subcomponent": "div",
+                  "items": [
+                    {
+                      "component": "div",
+                      "id": "about_sim_result_tier_label",
+                      "content": "::RideP2P.Language[::Language][reputation_sim_result_tier]",
+                      "style": "font-size: 0.75rem; color: #607d8b;"
+                    },
+                    {
+                      "component": "div",
+                      "id": "about_sim_result_tier",
+                      "content": "::RideP2P.About.SimTierText",
+                      "style": "font-size: 0.95rem; font-weight: 600; color: #cfd8dc;"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][reputation_sim_hint]",
+              "style": "font-size: 0.78rem; line-height: 1.6; color: #607d8b; margin-top: 10px; text-align:left;"
+            }
+          ]
+        },
+        {
+          "component": "div",
+          "content": "::RideP2P.Language[::Language][about_dev_note]",
+          "style": "font-size: 0.78rem; line-height: 1.7; color: #607d8b; text-align: center; padding: 8px 0 24px;"
+        }
+      ]
+    }
+  ],
+  "bottomSheetItems": [],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleChanged",
+      "functionValue": "js/about_handleChanged.js"
+    }
+  ]
+}

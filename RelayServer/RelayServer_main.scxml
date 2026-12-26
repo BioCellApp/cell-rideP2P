@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext" name="RelayServer_main">
+    <state id="RelayServer_main" initial="Init">
+
+        <invoke src="./DB_Identity.scxml" id="DB_Identity" autoforward="true"/>
+
+        <state id="Init">
+            <onentry>
+                <log label="INFO" expr="RelayServer_main initializing..."/>
+                <send event="WaitForInvoke"/>
+            </onentry>
+            <transition type="external" event="WaitForInvoke" target="InitDB" />
+        </state>
+
+        <state id="InitDB">
+            <onentry>
+                <script>Bio.Chromosome.AddProto({"filename":"../lib/Storage/Storage.proto"})</script>
+                <send event="Storage.InitDB">
+                    <param name="db_path" expr="../data/relay_server.db"/>
+                    <param name="db_secret" expr="relay_secret"/>
+                </send>
+            </onentry>
+            <!-- Identity SPs (SP_BackupIdentity, SP_RecoverIdentity, SP_GetCreditScore) are already
+                 registered in global s_global_stored_procs by RelayServer.scxml at startup. -->
+            <transition type="external" event="Storage.InitDB.Result" target="Ready">
+                <log label="INFO" expr="Relay Server Database Initialized via Storage."/>
+            </transition>
+        </state>
+
+        <state id="Ready">
+            <invoke src="../lib/Timer/Timer.scxml" id="Timer" autoforward="true"/>
+            <onentry>
+                <log label="INFO" expr="RelayServer_main is Ready."/>
+                <assign location="RelayServer.msgCount" expr="0"/>
+                <assign location="Relay.broadcastCountPerMin" expr="0"/>
+                <assign location="Relay.SessionRateLimited" expr="false"/>
+                <assign location="Relay.BroadcastRateLimited" expr="false"/>
+                <send event="Service.Main.Ready"/>
+            </onentry>
+            <!-- Per-session message budget (100 msgs/min) and broadcast throttle
+                 (15/min). Counters live in this invoked child cell so every
+                 Relay.C2S.* forwarded by the service is counted exactly once. -->
+            <transition type="internal" event="Relay.C2S.PlaintextBroadcast">
+                <assign location="RelayServer.msgCount" expr="::RelayServer.msgCount + 1"/>
+                <assign location="Relay.broadcastCountPerMin" expr="::Relay.broadcastCountPerMin + 1"/>
+                <if cond="::Relay.broadcastCountPerMin &gt; 30">
+                    <log label="SECURITY" expr="[RateLimit] broadcast flood, disconnecting peer=::Relay.MyPeerID count=::Relay.broadcastCountPerMin"/>
+                    <assign location="Relay.ForceCloseSession.reason" expr="BROADCAST_FLOOD"/>
+                    <send event="Relay.ForceCloseSession"/>
+                <elseif cond="::Relay.broadcastCountPerMin &gt; 15"/>
+                    <assign location="Relay.BroadcastRateLimited" expr="true"/>
+                    <log label="WARN" expr="[RateLimit] broadcast throttled peer=::Relay.MyPeerID count=::Relay.broadcastCountPerMin"/>
+                </if>
+                <if cond="::RelayServer.msgCount &gt; 150">
+                    <log label="SECURITY" expr="[RateLimit] message flood, disconnecting peer=::Relay.MyPeerID count=::RelayServer.msgCount"/>
+                    <assign location="Relay.ForceCloseSession.reason" expr="MESSAGE_FLOOD"/>
+                    <send event="Relay.ForceCloseSession"/>
+                <elseif cond="::RelayServer.msgCount &gt; 100"/>
+                    <assign location="Relay.SessionRateLimited" expr="true"/>
+                    <log label="SECURITY" expr="[RateLimit] session throttled peer=::Relay.MyPeerID count=::RelayServer.msgCount"/>
+                </if>
+            </transition>
+            <transition type="internal" event="Relay.C2S.*">
+                <assign location="RelayServer.msgCount" expr="::RelayServer.msgCount + 1"/>
+                <if cond="::RelayServer.msgCount &gt; 150">
+                    <log label="SECURITY" expr="[RateLimit] message flood, disconnecting peer=::Relay.MyPeerID count=::RelayServer.msgCount"/>
+                    <assign location="Relay.ForceCloseSession.reason" expr="MESSAGE_FLOOD"/>
+                    <send event="Relay.ForceCloseSession"/>
+                <elseif cond="::RelayServer.msgCount &gt; 100"/>
+                    <assign location="Relay.SessionRateLimited" expr="true"/>
+                    <log label="SECURITY" expr="[RateLimit] session throttled peer=::Relay.MyPeerID count=::RelayServer.msgCount"/>
+                </if>
+            </transition>
+            <!-- Start the per-minute rate window and the one-shot auth handshake timeout -->
+            <transition event="Service.Main.Ready" type="internal">
+                <send event="Timer.Set">
+                    <param name="id" expr="RateLimitReset"/>
+                    <param name="interval" expr="60000"/>
+                    <param name="period" expr="true"/>
+                </send>
+                <send event="Timer.Set">
+                    <param name="id" expr="AuthHandshakeTimeout"/>
+                    <param name="interval" expr="15000"/>
+                    <param name="period" expr="false"/>
+                </send>
+            </transition>
+            <!-- Authentication completed: the handshake timeout is no longer needed -->
+            <transition type="internal" event="Relay.AuthRenew">
+                <send event="Timer.Cancel">
+                    <param name="id" expr="AuthHandshakeTimeout"/>
+                </send>
+            </transition>
+            <transition type="internal" event="Timer.Timeout.AuthHandshakeTimeout">
+                <if cond="::Relay.AuthVerified != true">
+                    <if cond="'::Relay.recover_try_count' != '' &amp;&amp; ::Relay.recover_try_count &gt; 0">
+                        <log label="Auth" expr="[Auth] handshake timeout during identity recovery; closing deferred"/>
+                    <else/>
+                        <log label="SECURITY" expr="[Auth] handshake timeout without authentication"/>
+                        <send event="Relay.ForceCloseSession"/>
+                    </if>
+                </if>
+            </transition>
+            <!-- Timer Reset Logic (per-minute window) -->
+            <transition type="internal" event="Timer.Timeout.RateLimitReset">
+                <assign location="RelayServer.msgCount" expr="0"/>
+                <assign location="Relay.broadcastCountPerMin" expr="0"/>
+                <assign location="Relay.SessionRateLimited" expr="false"/>
+                <assign location="Relay.BroadcastRateLimited" expr="false"/>
+            </transition>
+
+            <!-- External Exit Handlers (must be defined) -->
+            <transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+            <transition type="external" event="RelayServer.Logout" target="Final_1"/>
+        </state>
+
+        <transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+    </state>
+
+    <final id="Final_1"/>
+</scxml>

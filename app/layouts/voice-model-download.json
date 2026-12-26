@@ -1,0 +1,67 @@
+{
+  "appMainRoot": [
+    {
+      "id": "model_download_container",
+      "component": "Container",
+      "subcomponent": "div",
+      "class": "register-container glass-panel",
+      "style": "max-width: 480px; margin: 60px auto 24px; padding: 28px; min-height: 400px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;",
+      "items": [
+        {
+          "id": "download_icon",
+          "component": "v-icon",
+          "style": "font-size: 64px; color: #1867c0; margin-bottom: 20px;",
+          "content": "mdi-cloud-download"
+        },
+        {
+          "id": "download_title",
+          "component": "v-card-title",
+          "style": "font-size: 24px; font-weight: bold; margin-bottom: 16px; white-space: normal;",
+          "content": "::RideP2P.Language[::Language][model_download_title]"
+        },
+        {
+          "id": "download_description",
+          "component": "v-card-text",
+          "style": "font-size: 16px; margin-bottom: 30px; line-height: 1.5;",
+          "content": "::RideP2P.Language[::Language][model_download_desc]"
+        },
+        {
+          "id": "download_progress_bar",
+          "component": "v-progress-linear",
+          "value": "::Register.download_progress",
+          "color": "primary",
+          "height": "20",
+          "max": 100,
+          "style": "width: 100%; margin-bottom: 8px;"
+        },
+        {
+          "id": "progress_text",
+          "component": "div",
+          "style": "font-weight: bold; margin-bottom: 16px;",
+          "content": "::Register.download_progress%"
+        },
+        {
+          "id": "download_status_text",
+          "component": "div",
+          "style": "font-size: 14px; color: #666; margin-bottom: 30px;",
+          "content": "::Register.download_status"
+        },
+        {
+          "id": "start_download_btn",
+          "component": "v-btn",
+          "color": "primary",
+          "size": "large",
+          "disabled": "::Register.is_downloading",
+          "content": "::RideP2P.Language[::Language][model_download_btn]"
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Container",
+      "functionName": "handleClick",
+      "functionValue": "js/voice-model-download_handleClick.js"
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  StorageSetup: (re)creates every SQLite stored procedure used by the app.
+
+  Why this is a separate module: SQLite caches SP definitions in memory
+  (s_global_stored_procs). OTA hot reload only re-reads the modules invoked
+  under Running.App, so SP definitions that live in the service entry file keep
+  their pre-update param names while the reloaded callers use the new ones.
+  Binding then resolves every parameter to an empty string and writes empty
+  rows (e.g. an identities row with uuid=""). Invoking this module from
+  Running.App guarantees the SP definitions are always rebuilt from the
+  currently running assets.
+-->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="StorageSetup" initial="StorageSetup">
+  <state id="StorageSetup" initial="SaveVehicle">
+    <state id="SaveVehicle">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_SaveVehicle"/>
+          <param name="full_script" expr="INSERT OR REPLACE INTO vehicles (uuid, owner_uuid, license_plate, front_photo, rear_photo, photo_hash, is_active, created_at, updated_at) VALUES (@uuid, @owner_uuid, @license_plate, @front_photo, @rear_photo, @photo_hash, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_SaveVehicle.uuid&quot;,&quot;Vehicle.db_args.SP_SaveVehicle.owner_uuid&quot;,&quot;Vehicle.db_args.SP_SaveVehicle.license_plate&quot;,&quot;Vehicle.image.front&quot;,&quot;Vehicle.image.rear&quot;,&quot;Vehicle.photo_hash&quot;]"/>
+          <param name="done_message" expr="StorageSetup.SaveVehicle.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.SaveVehicle.Done" target="LoadAllVehicles"/>
+    </state>
+    <state id="LoadAllVehicles">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadAllVehicles"/>
+          <param name="full_script" expr="SELECT * FROM vehicles WHERE owner_uuid = @owner_uuid ORDER BY is_active DESC, updated_at DESC LIMIT 5"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_LoadAllVehicles.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadAllVehicles.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadAllVehicles.Done" target="SetActiveVehicle"/>
+    </state>
+    <state id="SetActiveVehicle">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_SetActiveVehicle"/>
+          <param name="full_script" expr="UPDATE vehicles SET is_active = CASE WHEN uuid = @uuid THEN 1 ELSE 0 END WHERE owner_uuid = @owner_uuid"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_SetActiveVehicle.uuid&quot;,&quot;Vehicle.db_args.SP_SetActiveVehicle.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.SetActiveVehicle.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.SetActiveVehicle.Done" target="SaveIdentity"/>
+    </state>
+    <state id="SaveIdentity">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_SaveIdentity"/>
+          <param name="full_script" expr="INSERT INTO identities (uuid, pubkey, privkey, name, phone, role, is_guest, guest_rides_left, device_id, voiceprint_array, created_at, updated_at) VALUES (@uuid, @pubkey, @privkey, @name, @phone, @role, @is_guest, @guest_rides_left, @device_id, @voiceprint_array, COALESCE((SELECT created_at FROM identities WHERE uuid = @uuid), CURRENT_TIMESTAMP), CURRENT_TIMESTAMP) ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, phone = excluded.phone, role = excluded.role, is_guest = excluded.is_guest, guest_rides_left = excluded.guest_rides_left, device_id = excluded.device_id, pubkey = CASE WHEN LENGTH(excluded.pubkey) > 0 THEN excluded.pubkey ELSE pubkey END, privkey = CASE WHEN LENGTH(excluded.privkey) > 0 THEN excluded.privkey ELSE privkey END, voiceprint_array = CASE WHEN LENGTH(excluded.voiceprint_array) > 0 THEN excluded.voiceprint_array ELSE voiceprint_array END, updated_at = CURRENT_TIMESTAMP"/>
+          <param name="param_list" expr="[&quot;Identity.db_args.SP_SaveIdentity.uuid&quot;,&quot;Identity.db_args.SP_SaveIdentity.pubkey&quot;,&quot;Identity.db_args.SP_SaveIdentity.privkey&quot;,&quot;Identity.db_args.SP_SaveIdentity.name&quot;,&quot;Identity.db_args.SP_SaveIdentity.phone&quot;,&quot;Identity.db_args.SP_SaveIdentity.role&quot;,&quot;Identity.db_args.SP_SaveIdentity.is_guest&quot;,&quot;Identity.db_args.SP_SaveIdentity.guest_rides_left&quot;,&quot;Identity.db_args.SP_SaveIdentity.device_id&quot;,&quot;Identity.db_args.SP_SaveIdentity.voiceprint_array&quot;]"/>
+          <param name="done_message" expr="StorageSetup.SaveIdentity.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.SaveIdentity.Done" target="LoadIdentity"/>
+    </state>
+    <state id="LoadIdentity">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadIdentity"/>
+          <param name="full_script" expr="SELECT * FROM identities WHERE (uuid = @uuid OR LENGTH(@uuid) = 0 OR @uuid IS NULL) AND is_guest = 0 ORDER BY updated_at DESC LIMIT 1"/>
+          <param name="param_list" expr="[&quot;Identity.db_args.SP_LoadIdentity.uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadIdentity.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadIdentity.Done" target="DeleteIdentity"/>
+    </state>
+    <state id="DeleteIdentity">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_DeleteIdentity"/>
+          <param name="full_script" expr="DELETE FROM identities WHERE uuid = @uuid"/>
+          <param name="param_list" expr="[&quot;Identity.db_args.SP_DeleteIdentity.uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.DeleteIdentity.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.DeleteIdentity.Done" target="LoadGuestIdentity"/>
+    </state>
+    <state id="LoadGuestIdentity">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadGuestIdentity"/>
+          <param name="full_script" expr="SELECT * FROM identities WHERE is_guest = 1 AND (device_id = @device_id OR length(device_id) = 0 OR device_id IS NULL) ORDER BY updated_at DESC LIMIT 1"/>
+          <param name="param_list" expr="[&quot;Identity.db_args.SP_LoadGuestIdentity.device_id&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadGuestIdentity.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadGuestIdentity.Done" target="UpdateGuestRides"/>
+    </state>
+    <state id="UpdateGuestRides">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_UpdateGuestRides"/>
+          <param name="full_script" expr="UPDATE identities SET guest_rides_left = @guest_rides_left WHERE uuid = @uuid"/>
+          <param name="param_list" expr="[&quot;Identity.db_args.SP_UpdateGuestRides.guest_rides_left&quot;,&quot;Identity.db_args.SP_UpdateGuestRides.uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.UpdateGuestRides.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.UpdateGuestRides.Done" target="CreateCheckOrderHistoryColumns"/>
+    </state>
+    <!-- OTA-safe schema migration: the service entry files may be an old APK
+         build that never ran the new ALTER TABLE chain, so StorageSetup probes
+         order_history on every start before preparing the new SP SQL. -->
+    <state id="CreateCheckOrderHistoryColumns">
+      <onentry>
+        <assign location="OrderHistory.temp.check_columns_sql" expr="SELECT SUM(CASE WHEN name = 'credit_delta' THEN 1 ELSE 0 END) AS has_credit_delta, SUM(CASE WHEN name = 'credit_after' THEN 1 ELSE 0 END) AS has_credit_after FROM pragma_table_info('order_history')"/>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_CheckOrderHistoryColumns"/>
+          <param name="full_script" expr="::OrderHistory.temp.check_columns_sql"/>
+          <param name="param_list" expr="[]"/>
+          <param name="done_message" expr="StorageSetup.CreateCheckOrderHistoryColumns.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.CreateCheckOrderHistoryColumns.Done" target="CheckOrderHistoryColumns"/>
+    </state>
+    <state id="CheckOrderHistoryColumns">
+      <onentry>
+        <send event="Storage.CallStoredProc">
+          <param name="spName" expr="SP_CheckOrderHistoryColumns"/>
+          <param name="target" expr="OrderHistory.db_result.SP_CheckOrderHistoryColumns"/>
+          <param name="done_message" expr="StorageSetup.CheckOrderHistoryColumns.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.CheckOrderHistoryColumns.Done" target="AddOrderHistoryCreditDeltaColumn" cond="::OrderHistory.db_result.SP_CheckOrderHistoryColumns[0][has_credit_delta] == 0"/>
+      <transition type="external" event="StorageSetup.CheckOrderHistoryColumns.Done" target="AddOrderHistoryCreditAfterColumn" cond="::OrderHistory.db_result.SP_CheckOrderHistoryColumns[0][has_credit_after] == 0"/>
+      <transition type="external" event="StorageSetup.CheckOrderHistoryColumns.Done" target="InsertOrderHistory"/>
+    </state>
+    <state id="AddOrderHistoryCreditDeltaColumn">
+      <onentry>
+        <assign location="OrderHistory.temp.add_credit_delta_sql" expr="ALTER TABLE order_history ADD COLUMN credit_delta TEXT DEFAULT ''"/>
+        <send event="Storage.Execute">
+          <param name="sql" expr="::OrderHistory.temp.add_credit_delta_sql"/>
+          <param name="done_message" expr="StorageSetup.AddCreditDeltaColumn.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.AddCreditDeltaColumn.Done" target="AddOrderHistoryCreditAfterColumn" cond="::OrderHistory.db_result.SP_CheckOrderHistoryColumns[0][has_credit_after] == 0"/>
+      <transition type="external" event="StorageSetup.AddCreditDeltaColumn.Done" target="InsertOrderHistory"/>
+    </state>
+    <state id="AddOrderHistoryCreditAfterColumn">
+      <onentry>
+        <assign location="OrderHistory.temp.add_credit_after_sql" expr="ALTER TABLE order_history ADD COLUMN credit_after TEXT DEFAULT ''"/>
+        <send event="Storage.Execute">
+          <param name="sql" expr="::OrderHistory.temp.add_credit_after_sql"/>
+          <param name="done_message" expr="StorageSetup.AddCreditAfterColumn.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.AddCreditAfterColumn.Done" target="InsertOrderHistory"/>
+    </state>
+    <state id="InsertOrderHistory">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_InsertOrderHistory"/>
+          <param name="full_script" expr="INSERT OR REPLACE INTO order_history (request_id, peer_id, role, peer_name, plate_number, from_address, to_address, price, distance, status, credit_delta, credit_after, created_at) VALUES (@request_id, @peer_id, @role, @peer_name, @plate_number, @from_address, @to_address, @price, @distance, @status, @credit_delta, @credit_after, CURRENT_TIMESTAMP)"/>
+          <param name="param_list" expr="[&quot;OrderHistory.db_args.SP_InsertOrderHistory.request_id&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.peer_id&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.role&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.peer_name&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.plate_number&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.from_address&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.to_address&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.price&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.distance&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.status&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.credit_delta&quot;,&quot;OrderHistory.db_args.SP_InsertOrderHistory.credit_after&quot;]"/>
+          <param name="done_message" expr="StorageSetup.InsertOrderHistory.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.InsertOrderHistory.Done" target="LoadOrderHistory"/>
+    </state>
+    <state id="LoadOrderHistory">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadOrderHistory"/>
+          <param name="full_script" expr="SELECT request_id, peer_id, role, peer_name, plate_number, from_address, to_address, price, distance, status, credit_delta, credit_after, created_at FROM order_history WHERE peer_id = @peer_id ORDER BY created_at DESC"/>
+          <param name="param_list" expr="[&quot;OrderHistory.db_args.SP_LoadOrderHistory.peer_id&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadOrderHistory.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadOrderHistory.Done" target="CountTodayCompletedOrders"/>
+    </state>
+    <state id="CountTodayCompletedOrders">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_CountTodayCompletedOrders"/>
+          <!-- char() encodes 'completed' / 'localtime' to keep SQL literals quote-free (SCXML param rule). -->
+          <param name="full_script" expr="SELECT COUNT(*) AS cnt FROM order_history WHERE peer_id = @peer_id AND status = char(99,111,109,112,108,101,116,101,100) AND date(created_at, char(108,111,99,97,108,116,105,109,101)) = date(char(110,111,119), char(108,111,99,97,108,116,105,109,101))"/>
+          <param name="param_list" expr="[&quot;OrderHistory.db_args.SP_CountTodayCompletedOrders.peer_id&quot;]"/>
+          <param name="done_message" expr="StorageSetup.CountTodayCompletedOrders.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.CountTodayCompletedOrders.Done" target="LoadTodayCompletedOrders"/>
+    </state>
+    <state id="LoadTodayCompletedOrders">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadTodayCompletedOrders"/>
+          <!-- char() encodes 'completed' / 'localtime' to keep SQL literals quote-free (SCXML param rule). -->
+          <param name="full_script" expr="SELECT request_id, peer_id, role, peer_name, plate_number, from_address, to_address, price, distance, status, credit_delta, credit_after, created_at FROM order_history WHERE peer_id = @peer_id AND status = char(99,111,109,112,108,101,116,101,100) AND date(created_at, char(108,111,99,97,108,116,105,109,101)) = date(char(110,111,119), char(108,111,99,97,108,116,105,109,101)) ORDER BY created_at DESC"/>
+          <param name="param_list" expr="[&quot;OrderHistory.db_args.SP_LoadTodayCompletedOrders.peer_id&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadTodayCompletedOrders.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadTodayCompletedOrders.Done" target="PruneOrderHistory"/>
+    </state>
+    <state id="PruneOrderHistory">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_PruneOrderHistory"/>
+          <param name="full_script" expr="DELETE FROM order_history WHERE peer_id = @peer_id AND request_id NOT IN (SELECT request_id FROM order_history WHERE peer_id = @peer_id ORDER BY created_at DESC, rowid DESC LIMIT CAST(@max_limit AS INTEGER))"/>
+          <param name="param_list" expr="[&quot;OrderHistory.db_args.SP_PruneOrderHistory.peer_id&quot;,&quot;OrderHistory.db_args.SP_PruneOrderHistory.max_limit&quot;]"/>
+          <param name="done_message" expr="StorageSetup.PruneOrderHistory.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.PruneOrderHistory.Done" target="ArchiveVehicle"/>
+    </state>
+    <state id="ArchiveVehicle">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_ArchiveVehicle"/>
+          <param name="full_script" expr="UPDATE vehicles SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE owner_uuid = @owner_uuid"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_ArchiveVehicle.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.ArchiveVehicle.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.ArchiveVehicle.Done" target="LoadVehicleByOwner"/>
+    </state>
+    <state id="LoadVehicleByOwner">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadVehicleByOwner"/>
+          <param name="full_script" expr="SELECT * FROM vehicles WHERE owner_uuid = @owner_uuid ORDER BY updated_at DESC LIMIT 1"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_LoadVehicleByOwner.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadVehicleByOwner.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadVehicleByOwner.Done" target="ReactivateVehicle"/>
+    </state>
+    <state id="ReactivateVehicle">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_ReactivateVehicle"/>
+          <param name="full_script" expr="UPDATE vehicles SET is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE owner_uuid = @owner_uuid"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_ReactivateVehicle.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.ReactivateVehicle.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.ReactivateVehicle.Done" target="DeleteVehicle"/>
+    </state>
+    <state id="DeleteVehicle">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_DeleteVehicle"/>
+          <param name="full_script" expr="DELETE FROM vehicles WHERE uuid = @uuid"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_DeleteVehicle.uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.DeleteVehicle.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.DeleteVehicle.Done" target="ReactivateIfNone"/>
+    </state>
+    <state id="ReactivateIfNone">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_ReactivateIfNone"/>
+          <param name="full_script" expr="UPDATE vehicles SET is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE owner_uuid = @owner_uuid AND is_active = 0 AND (SELECT COUNT(*) FROM vehicles WHERE owner_uuid = @owner_uuid AND is_active = 1) = 0 AND uuid = (SELECT uuid FROM vehicles WHERE owner_uuid = @owner_uuid AND is_active = 0 ORDER BY updated_at DESC LIMIT 1)"/>
+          <param name="param_list" expr="[&quot;Vehicle.db_args.SP_ReactivateIfNone.owner_uuid&quot;]"/>
+          <param name="done_message" expr="StorageSetup.ReactivateIfNone.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.ReactivateIfNone.Done" target="SaveDriverSettings"/>
+    </state>
+    <state id="SaveDriverSettings">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_SaveDriverSettings"/>
+          <param name="full_script" expr="INSERT INTO driver_settings (peer_id, base_fare, price_per_km, trust_discount, max_pickup_range, updated_at) VALUES (@peer_id, @base_fare, @price_per_km, @trust_discount, @max_pickup_range, CURRENT_TIMESTAMP) ON CONFLICT(peer_id) DO UPDATE SET base_fare = excluded.base_fare, price_per_km = excluded.price_per_km, trust_discount = excluded.trust_discount, max_pickup_range = excluded.max_pickup_range, updated_at = CURRENT_TIMESTAMP"/>
+          <param name="param_list" expr="[&quot;DriverSettings.db_args.SP_SaveDriverSettings.peer_id&quot;,&quot;DriverSettings.db_args.SP_SaveDriverSettings.base_fare&quot;,&quot;DriverSettings.db_args.SP_SaveDriverSettings.price_per_km&quot;,&quot;DriverSettings.db_args.SP_SaveDriverSettings.trust_discount&quot;,&quot;DriverSettings.db_args.SP_SaveDriverSettings.max_pickup_range&quot;]"/>
+          <param name="done_message" expr="StorageSetup.SaveDriverSettings.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.SaveDriverSettings.Done" target="LoadDriverSettings"/>
+    </state>
+    <state id="LoadDriverSettings">
+      <onentry>
+        <send event="Storage.CreateStoredProc">
+          <param name="name" expr="SP_LoadDriverSettings"/>
+          <param name="full_script" expr="SELECT * FROM driver_settings WHERE peer_id = @peer_id"/>
+          <param name="param_list" expr="[&quot;DriverSettings.db_args.SP_LoadDriverSettings.peer_id&quot;]"/>
+          <param name="done_message" expr="StorageSetup.LoadDriverSettings.Done"/>
+        </send>
+      </onentry>
+      <transition type="external" event="StorageSetup.LoadDriverSettings.Done" target="Ready"/>
+    </state>
+    <state id="Ready">
+      <onentry>
+        <send event="StorageSetup.Done"/>
+      </onentry>
+    </state>
+  </state>
+</scxml>

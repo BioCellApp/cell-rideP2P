@@ -1,0 +1,28 @@
+syntax = "proto3";
+package OTA;
+
+message OTAMessages
+{
+	message Check
+	{
+		string url = 1;
+	}
+	message UpdateAvailable
+	{
+		string remoteEtag = 1;
+	}
+	message NoUpdate
+	{
+	}
+	message Download
+	{
+		string url = 1;
+		string remoteEtag = 2;
+	}
+	message DownloadComplete
+	{
+	}
+	message DownloadError
+	{
+	}
+}

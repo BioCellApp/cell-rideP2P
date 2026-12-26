@@ -1,0 +1,21 @@
+{
+    "layout": [
+        {
+            "id": "app_main_container",
+            "items": [
+                {
+                    "id": "app_top_bar",
+                    "items": [
+                        {
+                            "id": "status_gps",
+                            "component": "v-icon",
+                            "cols": 1,
+                            "style": "pointer-events: auto; font-size: 26px; color: ::RideP2P.UIState.gpsColor;",
+                            "content": "mdi-crosshairs-gps"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early"
+       xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+       name="Ride_DB" initial="InitStorage">
+    <state id="InitStorage">
+        <onentry>
+            <send event="Storage.InitDB">
+                <param name="db_path" expr="ride_db"/>
+            </send>
+        </onentry>
+        <transition type="external" event="Storage.InitDB.Result" target="BuildDB"/>
+    </state>
+    <state id="BuildDB">
+        <onentry>
+            <send event="Storage.Execute">
+                <param name="sql" expr="CREATE TABLE IF NOT EXISTS ride_history (ride_id TEXT PRIMARY KEY, driver_id TEXT, passenger_id TEXT, price REAL, status TEXT, timestamp INTEGER)"/>
+            </send>
+        </onentry>
+        <transition type="external" event="Storage.Execute.Result" target="Ready"/>
+    </state>
+    <state id="Ready">
+        <!-- System initialization complete state -->
+    </state>
+    <final id="Final_1"/>
+</scxml>

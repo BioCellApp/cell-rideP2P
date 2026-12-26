@@ -1,0 +1,53 @@
+syntax = "proto3";
+package Converter;
+
+enum CONVERTER_TYPE
+{
+	INVALID = 0;
+	AES_CBC = 1;			// AES256 CBC encrypt / decrypt
+	AES_ECB = 2;			// AES256 ECB encrypt / decrypt
+	AES_CTR = 3;			// AES256 CTR encrypt / decrypt
+	SHA256 = 4;				// SHA256 one-way hash
+	BASE64 = 5;				// base64 encode / decode
+	URLCODER = 6;			// url endcode / decode
+	DOTNET_URLCODER = 7;	// .net style url endcode / decode
+	ASCII_HEX = 8;			// ascii to hex (Push)
+	JSON_ESCAPE = 9;		// escape chars for a legal JSON string
+	DECIMAL_BASE62 = 10;	// decimal to base62
+	HMAC_SHA256 = 11;		// HMAC_SHA256 one-way hash
+	MD5 = 12;				// MD5 one-way hash
+	CHACHA20 = 13;			// ChaCha20
+	STRING_CASE = 14;		// Pull: convert a string to uppercase, Push: convert a string to lowercase
+	ED25519 = 15;
+	X25519 = 16;			// Push: without src (public key derivation), privkey → public_key
+	AES_256_GCM = 17;
+	LSH = 18;				// Locally Sensitive Hashing for voiceprint collision (seed=42, 16x512 projections)
+	MERKLE_ROOT = 19;		// Binary Merkle Tree root calculation using SHA256
+	COSINE = 20;			// Cosine similarity of two float arrays (e.g. voiceprint embeddings) -> [0,1]
+}
+
+message Item
+{
+	string src = 1;			// source model name (input)
+	string target = 2;		// target model name (output)
+}
+
+message Push
+{
+	CONVERTER_TYPE type = 1;
+	repeated Item model_list = 2;	// model name list 
+	string key_model = 3;			// model name of key
+	string key = 4;					// pure string, key_model has priority over key
+	string seed_model = 5;			// model name for input of specific IV or output of randomized IV used by Pull later
+	string seed = 6;				// base64 format, seed_model has priority over seed
+}
+
+message Pull
+{	
+	CONVERTER_TYPE type = 1;
+	repeated Item model_list = 2;	// source model name list 
+	string key_model = 3;			// model name of key
+	string key = 4;					// pure string, key_model has priority over key
+	string seed_model = 5;			// model name for input of specific IV or output of randomized IV used by Pull later
+	string seed = 6;				// base64 format, seed_model has priority over seed
+}

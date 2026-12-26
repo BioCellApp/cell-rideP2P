@@ -1,0 +1,41 @@
+{
+    "layout": [
+        {
+            "id": "app_main_container",
+            "items": [
+                {
+                    "id": "reconnect_banner",
+                    "component": "Section",
+                    "subcomponent": "div",
+                    "invisible": "::(!::RideP2P.UIState.reconnectBanner)",
+                    "style": "position: fixed; left: 0; right: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(255, 152, 0, 0.95); color: #1b1b1b; padding: 10px 16px; font-size: 0.95rem; font-weight: 600; box-shadow: 0 2px 12px rgba(0,0,0,0.35);",
+                    "items": [
+                        {
+                            "id": "reconnect_banner_icon",
+                            "component": "v-icon",
+                            "content": "mdi-wifi-off",
+                            "style": "font-size: 20px;"
+                        },
+                        {
+                            "id": "reconnect_banner_text",
+                            "component": "div",
+                            "content": "::RideP2P.Language[::Language][reconnect_banner_text]"
+                        }
+                    ]
+                },
+                {
+                    "id": "app_top_bar",
+                    "items": [
+                        {
+                            "id": "status_wifi",
+                            "component": "v-icon",
+                            "cols": 1,
+                            "style": "pointer-events: auto; font-size: 26px; color: ::RideP2P.UIState.wifiColor;",
+                            "content": "mdi-wifi"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,104 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "order_history_page",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "height: 85vh; max-height: 85vh; min-height: 0; box-sizing: border-box; overflow: hidden; overscroll-behavior-y: none; display: flex; flex-direction: column; padding: 20px; color: white; background: radial-gradient(circle at top right, hsla(var(--p-primary) / 0.05), transparent 400px), radial-gradient(circle at bottom left, hsla(var(--p-secondary) / 0.05), transparent 400px);",
+      "items": [
+        {
+          "id": "header",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "display: flex; align-items: center; gap: 16px; margin-bottom: 24px;",
+          "items": [
+            {
+              "id": "btn_back_history",
+              "component": "IconButton",
+              "iconized": true,
+              "icon": "mdi-arrow-left",
+              "style": "font-size: 1.5rem; color: white;"
+            },
+            {
+              "component": "h1",
+              "class": "text-gradient",
+              "style": "font-size: 1.5rem; font-weight: bold; margin: 0;",
+              "content": "::OrderHistory.titleText"
+            }
+          ]
+        },
+        {
+          "id": "history_count",
+          "component": "div",
+          "style": "font-size: 0.9rem; color: rgba(255,255,255,0.6); margin-bottom: 12px;",
+          "content": "::OrderHistory.countText"
+        },
+        {
+          "id": "history_summary",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(::OrderHistory.list[].length <= 0)",
+          "style": "display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 0.9rem; font-weight: 600; margin-bottom: 14px;",
+          "items": [
+            {
+              "id": "history_income_numberDouble",
+              "component": "div",
+              "style": "color: #4CAF50; border-left: 3px solid #4CAF50; padding-left: 6px;",
+              "content": "::RideP2P.Language[::Language][history_summary_income] #::OrderHistory.incomeTotal#"
+            },
+            {
+              "id": "history_expense_numberDouble",
+              "component": "div",
+              "style": "color: #42A5F5; border-left: 3px solid #42A5F5; padding-left: 6px;",
+              "content": "::RideP2P.Language[::Language][history_summary_expense] #::OrderHistory.expenseTotal#"
+            }
+          ]
+        },
+        {
+          "id": "history_scroll_area",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "flex: 1; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;",
+          "items": [
+            {
+              "id": "order_list",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "margin-bottom: 16px;",
+              "items": "::(::OrderHistory.list)"
+            },
+            {
+              "id": "empty_state",
+              "component": "Section",
+              "subcomponent": "div",
+              "invisible": "::(::OrderHistory.list[].length > 0)",
+              "style": "text-align: center; padding: 80px 0; color: var(--color-text-muted);",
+              "items": [
+                {
+                  "component": "div",
+                  "style": "font-size: 4rem; margin-bottom: 16px;",
+                  "content": "📜"
+                },
+                {
+                  "component": "p",
+                  "content": "::OrderHistory.emptyText"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/order-history_handleClick.js"
+    }
+  ]
+}

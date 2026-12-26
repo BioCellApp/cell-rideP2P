@@ -1,0 +1,21 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "driver_waiting_title",
+      "component": "div",
+      "style": "text-align: left; font-size: 1.8rem; font-weight: bold; margin: 30px 5% 16px; color: rgba(255,255,255,0.9);",
+      "content": "::RideP2P.Language[::Language][driver_waiting_title]"
+    },
+    {
+      "id": "driver_waiting_hint",
+      "component": "div",
+      "style": "text-align: center; padding: 12px; margin: 0px 5% 16px; background: rgba(var(--color-primary-rgb), 0.15); border-radius: 12px; font-weight: 600; color: var(--color-primary);",
+      "content": "::RideP2P.Language[::Language][driver_waiting_hint]"
+    }
+  ],
+  "methodList": []
+}

@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+    xmlns:ears="http://antigravity.ai/ears"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+    xmlns:cell="http://antigravity.ai/cell" version="1.0" name="CellRideP2P_Service" initial="CellRideP2P_Service">
+    <cell:editorinfo viewport="51.47;-59.79;0.5080"/>
+    <state id="CellRideP2P_Service" initial="CellRideP2P_Service.Init">
+        <cell:editorinfo geometry="150.00;150.00;-20;-20;804;646"/>
+        <invoke src="../lib/Storage/Storage.scxml" id="Storage" autoforward="true"/>
+        <invoke src="../lib/VuetifyKits/VuetifyKits.scxml" id="VuetifyKits" autoforward="true"/>
+        <invoke src="./cell_rideP2P_Websocket.scxml" id="websocket" autoforward="true"/>
+        <onentry>
+            <assign location="Database.is_global_instance" expr="true"/>
+            <assign location="Bio.Cell.Model.DiscardNoSuchModelWarning" expr="true"/>
+        </onentry>
+        <state id="CellRideP2P_Service.Init">
+            <cell:editorinfo geometry="459.50;124.00;-20;-20;180;45"/>
+            <onentry>
+                <script>Bio.Cell.NewRNA({"name":"FileIO"})</script>
+            </onentry>
+            <transition target="CellRideP2P_Service.Config" cond="::return.Bio.Cell.NewRNA" type="external"/>
+        </state>
+        <state id="CellRideP2P_Service.Config">
+            <cell:editorinfo geometry="335.00;189.00;-20;-20;429;417"/>
+            <onentry>
+                <script>Bio.Chromosome.AddProto({"filename":"./Generic_client.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"./Ride/Ride.proto"})</script>
+                <script>FileIO.Read({"filename":"./Language.json","target":"RideP2P.Language"})</script>
+                <assign location="Language" expr="zh-TW"/>
+                <script>FileIO.Read({"filename":"./Global_Const.json","target":"RideP2P.Global.const"})</script>
+                <script>FileIO.Read({"filename":"./STT_Digit_Map.json","target":"STTMap.all"})</script>
+                <assign location="RideP2P.Global.const" expr="::RideP2P.Global.const"/>
+            </onentry>
+            <state id="CellRideP2P_Service.Standby">
+                <cell:editorinfo geometry="184.00;70.00;-20;-20;180;45"/>
+                <transition cond="::Websocket.Service.is_configured" target="CellRideP2P_Service.SetupDB" type="external"/>
+                <transition event="Websocket.Service.Config" target="CellRideP2P_Service.SetupDB" type="internal">
+                    <assign location="Websocket.Service.is_configured" expr="true"/>
+                </transition>
+            </state>
+            <state id="CellRideP2P_Service.SetupDB">
+                <cell:editorinfo geometry="159.00;290.00;-20;-20;230;87"/>
+                <onentry>
+                    <send event="Storage.InitDB">
+                        <param name="db_path" expr="../data/p2p_data.db"/>
+                        <param name="db_secret" expr="ridep2p_secret"/>
+                    </send>
+                </onentry>
+                <transition event="Storage.InitDB.Result" type="internal">
+                    <log label="ERROR" expr="Storage.InitDB.Result.success= false"/>
+                    <send event="Bio.Cell.Destroyed"/>
+                </transition>
+                <transition event="Storage.InitDB.Result" target="CellRideP2P_Service.InitConfig" cond="::Storage.InitDB.Result.success" type="external"/>
+            </state>
+            <state id="CellRideP2P_Service.InitConfig">
+                <cell:editorinfo geometry="177.50;180.00;-20;-20;193;45"/>
+                <onentry>
+                    <script>FileIO.Read({"filename":"./Generic_client.proto"})</script>
+                    <assign location="Proto_Generic" expr="::return.FileIO.Read"/>
+
+                    <script>FileIO.Read({"filename":"../lib/VuetifyKits/VuetifyKits.proto"})</script>
+                    <assign location="Proto_Vuetify" expr="::return.FileIO.Read"/>
+
+                    <script>FileIO.Read({"filename":"./Ride/Ride_internal.proto"})</script>
+                    <assign location="Proto_Internal" expr="::return.FileIO.Read"/>
+
+                    <send event="Web.AddProto">
+                        <param name="content" expr="::Proto_Generic"/>
+                    </send>
+                    <send event="Web.AddProto">
+                        <param name="content" expr="::Proto_Vuetify"/>
+                    </send>
+                    <send event="Web.AddProto">
+                        <param name="content" expr="::Proto_Internal"/>
+                    </send>
+                    <script>FileIO.Read({"filename":"./proto/OTA.proto"})</script>
+                    <assign location="Proto_OTA" expr="::return.FileIO.Read"/>
+                    <send event="Web.AddProto">
+                        <param name="content" expr="::Proto_OTA"/>
+                    </send>
+                    <send event="Generic.Client.ConfigComplete"/>
+                </onentry>
+                <transition event="Generic.Client.ConfigComplete" target="CellRideP2P_Service.WaitForLogin" type="external"/>
+            </state>
+        </state>
+        <state id="CellRideP2P_Service.WaitForLogin">
+            <transition event="Generic.Client.Login" target="CellRideP2P_Service.Running" type="external">
+                <assign location="Temp.existing_account" expr="::RideP2P.User.account"/>
+                <assign location="RideP2P.User.*" expr="::Generic.Client.Login.*"/>
+                <if cond="'::Generic.Client.Login.account' == '' &amp;&amp; '::Temp.existing_account' != ''">
+                    <assign location="RideP2P.User.account" expr="::Temp.existing_account"/>
+                </if>
+                <!-- Derive the global Language from the client's navigator.language.
+                     Only zh-TW / zh-CN / en-US are supported; everything else falls back to en-US. -->
+                <if cond="'::Generic.Client.Login.language' == 'zh-CN'">
+                    <assign location="Language" expr="zh-CN"/>
+                    <elseif cond="'::Generic.Client.Login.language' == 'zh-TW'"/>
+                    <assign location="Language" expr="zh-TW"/>
+                    <else/>
+                    <assign location="Language" expr="en-US"/>
+                </if>
+                <send event="Generic.Client.Login.Result">
+                    <param name="account" expr="::RideP2P.User.account"/>
+                    <param name="message" expr="Waiting for identity check"/>
+                </send>
+                <!-- Sent after RideP2P.User.* assignment so Identity can re-evaluate
+                     its Unregistered state once the client account is available. -->
+                <send event="User.LoginApplied"/>
+            </transition>
+        </state>
+        <state id="CellRideP2P_Service.Running">
+            <cell:editorinfo geometry="40.00;124.00;-20;-20;275;241"/>
+            <invoke src="../lib/Ota/OtaAssets.scxml" id="OtaAssets" autoforward="true"/>
+            <!-- OTA A5: full hot-reload — cycle this state to rebuild main + Safety + Relay
+                 with the freshly downloaded assets (doc/OTA_HOT_UPDATE_PLAN.md) -->
+            <transition type="external" event="OTA.ApplyUpdate" target="CellRideP2P_Service">
+                <log label="OTA" expr="Hot reload: cycling root state CellRideP2P_Service to apply full updates"/>
+            </transition>
+            <transition event="Safety.AlertReceived" type="internal">
+                <log label="SERVICE_RX" expr="Service received Safety.AlertReceived"/>
+            </transition>
+
+            <transition event="P2PNetwork.RelayConnected" type="internal">
+                <send event="UpdateUI">
+                    <param name="status" expr="Connected"/>
+                </send>
+            </transition>
+
+            <state id="CellRideP2P_Service.Running.App" initial="CellRideP2P_Service.Running.App.Bootstrap">
+                <cell:editorinfo geometry="40.00;200.00;-20;-20;275;241"/>
+                <!-- Must live under Running.App: only modules invoked in this subtree are
+                     re-read after an OTA hot reload. Rebuilds the SQLite SP definitions
+                     from the running assets so stale param names can never be bound. -->
+                <invoke src="../lib/Storage/StorageSetup.scxml" id="StorageSetup" autoforward="true"/>
+
+                <!-- Wait for StorageSetup before starting the app modules. -->
+                <state id="CellRideP2P_Service.Running.App.Bootstrap">
+                    <cell:editorinfo geometry="40.00;124.00;-20;-20;275;60"/>
+                    <transition event="StorageSetup.Done" target="CellRideP2P_Service.Running.App.Main" type="external">
+                        <log label="SERVICE_APPLY" expr="StorageSetup finished, starting app modules"/>
+                    </transition>
+                </state>
+
+                <state id="CellRideP2P_Service.Running.App.Main">
+                    <cell:editorinfo geometry="40.00;270.00;-20;-20;275;241"/>
+                    <invoke src="../lib/Safety/Safety.scxml" id="Safety" autoforward="true"/>
+                    <invoke id="AppService" src="./cell_rideP2P_main.scxml" autoforward="true"/>
+                    <invoke src="../lib/Relay/RelayClientModule.scxml" id="RelayClientModule" autoforward="true"/>
+                </state>
+            </state>
+        </state>
+        <transition event="Websocket.Service.ConnectionClosed" type="internal">
+            <send event="Bio.Cell.Destroyed"/>
+        </transition>
+        <transition event="Bio.Cell.Destroyed" target="CellRideP2P_Service.Final" type="external"/>
+    </state>
+    <final id="CellRideP2P_Service.Final">
+        <cell:editorinfo geometry="462.00;1321.00;-20;-20;180;45"/>
+    </final>
+</scxml>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early"
+  xmlns:qt="http://www.qt.io/2015/02/scxml-ext" name="Voiceprint">
+	<state id="Voiceprint">
+		<state id="Voiceprint.Init">
+			<onentry>
+				<script>Bio.Cell.NewRNA({"name":"Voiceprint"})</script>
+				<log label="Voiceprint_Init" expr="'[Bio.Cell] Voiceprint RNA Module Successfully Loaded and Invoked!'"/>
+				<assign location="Voiceprint.Init.model_path" expr="./voiceprint.onnx"/>
+			</onentry>
+			<transition type="external" cond="::return.Bio.Cell.NewRNA=false" target="Final_1"/>
+			<transition type="external" event="Voiceprint.Init" target="Voiceprint.Run">
+				<script>Voiceprint.Init</script>
+			</transition>
+			<transition type="external" event="Voiceprint.Extract" target="Voiceprint.Run">
+				<script>Voiceprint.Init</script>
+				<script>Voiceprint.Extract</script>
+			</transition>
+			<transition type="external" event="Voiceprint.VAD" target="Voiceprint.Run">
+				<script>Voiceprint.Init</script>
+				<script>Voiceprint.VAD</script>
+			</transition>
+			<transition type="external" event="Voiceprint.Match" target="Voiceprint.Run">
+				<script>Voiceprint.Init</script>
+				<script>Voiceprint.Match</script>
+			</transition>
+		</state>
+		<state id="Voiceprint.Run">
+			<transition type="internal" event="Voiceprint.Extract">
+				<script>Voiceprint.Extract</script>
+			</transition>
+			<transition type="internal" event="Voiceprint.VAD">
+				<script>Voiceprint.VAD</script>
+			</transition>
+			<transition type="internal" event="Voiceprint.Match">
+				<script>Voiceprint.Match</script>
+			</transition>
+		</state>
+		<transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+	</state>
+	<final id="Final_1"/>
+</scxml>

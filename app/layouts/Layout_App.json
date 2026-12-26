@@ -1,0 +1,221 @@
+{
+  "layout": [
+    {
+      "component": "Container",
+      "id": "app_main_container",
+      "subcomponent": "div",
+      "style": "position: absolute; padding-top: 2.2rem; inset: 0; background-color: #151716;",
+      "items": [
+        {
+          "id": "reconnect_banner",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::RideP2P.UIState.reconnectBanner)",
+          "style": "position: fixed; left: 0; right: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(255, 152, 0, 0.95); color: #1b1b1b; padding: 10px 16px; font-size: 0.95rem; font-weight: 600; box-shadow: 0 2px 12px rgba(0,0,0,0.35);",
+          "items": [
+            {
+              "id": "reconnect_banner_icon",
+              "component": "v-icon",
+              "content": "mdi-wifi-off",
+              "style": "font-size: 20px;"
+            },
+            {
+              "id": "reconnect_banner_text",
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][reconnect_banner_text]"
+            }
+          ]
+        },
+        {
+          "id": "driver_settings_missing_banner",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::RideP2P.UIState.driverSettingsMissing)",
+          "style": "position: fixed; left: 0; right: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(244, 67, 54, 0.95); color: #1b1b1b; padding: 10px 16px; font-size: 0.95rem; font-weight: 600; box-shadow: 0 2px 12px rgba(0,0,0,0.35);",
+          "items": [
+            {
+              "id": "driver_settings_missing_banner_icon",
+              "component": "v-icon",
+              "content": "mdi-alert",
+              "style": "font-size: 20px;"
+            },
+            {
+              "id": "driver_settings_missing_banner_text",
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][driver_settings_missing_text]"
+            }
+          ]
+        },
+        {
+          "id": "ota_hint_banner",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::RideP2P.UIState.otaHint_visible)",
+          "style": "position: fixed; bottom: var(--ad-banner-height, 0px); left: 0; right: 0; z-index: 9998; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(33, 150, 243, 0.92); color: #ffffff; padding: 8px 16px; font-size: 0.85rem; font-weight: 500; box-shadow: 0 -2px 12px rgba(0,0,0,0.3);",
+          "items": [
+            {
+              "id": "ota_hint_icon",
+              "component": "v-icon",
+              "content": "mdi-cloud-download-outline",
+              "style": "font-size: 18px;"
+            },
+            {
+              "id": "ota_hint_text",
+              "component": "div",
+              "content": "::RideP2P.UIState.otaHint_text"
+            }
+          ]
+        },
+        {
+          "id": "back_exit_hint",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::RideP2P.UIState.backExitHintVisible)",
+          "style": "position: fixed; left: 50%; transform: translateX(-50%); bottom: 120px; z-index: 10000; background: rgba(0, 0, 0, 0.82); color: #ffffff; padding: 10px 18px; border-radius: 999px; font-size: 0.9rem; font-weight: 600; white-space: nowrap;",
+          "items": [
+            {
+              "id": "back_exit_hint_text",
+              "component": "div",
+              "content": "::RideP2P.Language[::Language][back_exit_hint]"
+            }
+          ]
+        },
+        {
+          "id": "app_top_bar",
+          "component": "GridSection",
+          "subcomponent": "div",
+          "cols": 12,
+          "style": "position: absolute; top: max(2.2rem, calc(env(safe-area-inset-top, 0px) + 8px)); left: 50px; right: 3%; z-index: 10; pointer-events: none;",
+          "items": [
+            {
+              "id": "announcement_marquee",
+              "component": "Marquee",
+              "cols": 9,
+              "invisible": "::(::RideP2P.UIState.announcementList[].length < 1)",
+              "style": "pointer-events: auto; border-radius: 18px; padding: 4px 12px; background-color: rgba(0,0,0,0.25); overflow: hidden; height: 34px; line-height: 34px; font-size: 0.85rem; color: #90A4AE; white-space: nowrap;",
+              "marquee": {
+                "duration": 36,
+                "loop": 0,
+                "clone": true,
+                "vertical": true,
+                "divider": true,
+                "wordWrap": true,
+                "animateOnOverflowOnly": true,
+                "pauseOnHover": true,
+                "pauseOnClick": true,
+                "smooth": true
+              },
+              "items": "::(::RideP2P.UIState.announcementList)"
+            },
+            {
+              "id": "status_wifi",
+              "component": "v-icon",
+              "cols": 1,
+              "style": "pointer-events: auto; font-size: 26px; color: ::RideP2P.UIState.wifiColor;",
+              "content": "mdi-wifi"
+            },
+            {
+              "id": "status_gps",
+              "component": "v-icon",
+              "cols": 1,
+              "style": "pointer-events: auto; font-size: 26px; color: ::RideP2P.UIState.gpsColor;",
+              "content": "mdi-crosshairs-gps"
+            },
+            {
+              "id": "credit_badge",
+              "component": "Section_L1",
+              "subcomponent": "div",
+              "invisible": "::(::RideP2P.User.role == 'visitor' || ::RideP2P.User.is_guest == 1)",
+              "cols": 1,
+              "style": "position: relative; pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; height: 40px;",
+              "items": [
+                {
+                  "id": "credit_badge_icon",
+                  "component": "v-icon",
+                  "style": "font-size: 26px; text-shadow: 0 1px 3px rgba(0,0,0,0.95); background: radial-gradient(circle at 50% 64.3%, ::RideP2P.UIState.creditTierStarColor 0 6px, transparent 6.8px);",
+                  "color": "::RideP2P.UIState.creditTierColor",
+                  "content": "::RideP2P.UIState.creditTierIcon"
+                },
+                {
+                  "id": "credit_badge_number_Integer",
+                  "component": "div",
+                  "content": "#::RideP2P.UIState.creditDisplay#",
+                  "style": "font-size: 0.6rem; font-weight: 800; color: #FFFFFF; line-height: 1; text-shadow: 0 1px 2px rgba(0,0,0,0.9); background: rgba(0,0,0,0.45); border-radius: 7px; padding: 0px 1px; margin-top: 1px;"
+                },
+                {
+                  "id": "today_completed_badge",
+                  "component": "div",
+                  "invisible": "::(::RideP2P.UIState.todayCompletedCount <= 0)",
+                  "content": "::RideP2P.UIState.todayCompletedDisplay",
+                  "style": "position: absolute; top: -5px; left: 50%; margin-left: 4px; z-index: 2; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px; background: #E53935; color: #FFFFFF; font-size: 0.6rem; font-weight: 800; line-height: 1; display: flex; align-items: center; justify-content: center; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.9); pointer-events: auto;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "app_map",
+          "component": "LeafletMap",
+          "invisible": "::(::RideP2P.User.role == 'visitor')",
+          "style": "position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;",
+          "map": {
+            "enable_click": "::RideP2P.LayoutTemplate.mapSelectionActive",
+            "no_auto_fit_bounds": "::RideP2P.LayoutTemplate.mapNoAutoFitBounds",
+            "zoom": "::RideP2P.LayoutTemplate.mapZoom",
+            "center": "::(::RideP2P.LayoutTemplate.mapCenter)",
+            "markers": "::(::RideP2P.LayoutTemplate.mapMarkers)",
+            "polyline": {
+              "points": "::(::RideP2P.LayoutTemplate.mapPolyline)",
+              "color": "#3b82f6",
+              "width": 3
+            }
+          }
+        },
+        {
+          "id": "recenter_gps_btn",
+          "component": "v-icon",
+          "content": "mdi-crosshairs-gps",
+          "invisible": "::(::RideP2P.User.role == 'visitor' || !::RideP2P.LayoutTemplate.recenterBtnVisible)",
+          "style": "position: absolute; right: 16px; bottom: calc(53vh + var(--ad-banner-height, 0px)); z-index: 998; width: 48px; height: 48px; font-size: 24px; display: flex; align-items: center; justify-content: center; border-radius: 50% !important; background: rgba(28, 31, 30, 0.92) !important; backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.15) !important; box-shadow: 0 4px 16px rgba(0,0,0,0.45) !important; color: #8fa89b !important; cursor: pointer; pointer-events: auto;"
+        },
+        {
+          "component": "Container",
+          "subcomponent": "div",
+          "id": "app_main_sheet",
+          "items": "::(::RideP2P.LayoutTemplate.appMainRoot)"
+        },
+        {
+          "component": "FabMenu",
+          "id": "app_sidebar",
+          "invisible": "::(::RideP2P.User.role == 'visitor')",
+          "icon": "mdi-menu",
+          "color": "primary",
+          "type": "left",
+          "auto": true,
+          "style": "z-index: 2000; border-radius: 50% !important;",
+          "items": "::(::RideP2P.LayoutTemplate.sidebarItems)"
+        },
+        {
+          "component": "NavigationDrawer",
+          "id": "app_bottom_sheet",
+          "invisible": "::(::RideP2P.User.role == 'visitor' || ::UIDispatcher.currentScreen == 'TripTracking')",
+          "value": "::RideP2P.LayoutTemplate.bottomSheetVisible",
+          "type": "bottom",
+          "maxHeight": "min(::RideP2P.LayoutTemplate.bottomSheetMaxHeight, calc(100vh - 88px - var(--ad-banner-height, 0px)))",
+          "minHeight": "24px",
+          "style": "width: 94% !important; left: 3% !important; bottom: calc(1.2rem + var(--ad-banner-height, 0px)) !important; z-index: 999 !important; border-radius: 24px !important; background: rgba(28, 31, 30, 0.85) !important; -webkit-backdrop-filter: blur(16px) !important; backdrop-filter: blur(16px) !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4) !important;",
+          "items": "::(::RideP2P.LayoutTemplate.bottomSheetItems)"
+        }
+      ]
+    },
+    {
+      "id": "generic_dialog",
+      "component": "Dialog",
+      "invisible": "::(::RideP2P.LayoutTemplate.appShowDialog==false)",
+      "style": "background-color: rgba(25, 32, 40, 0.95); border-radius: 16px; padding: 28px 24px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.1); color: white; overflow: hidden;",
+      "items": "::(::RideP2P.LayoutTemplate.appDialogRoot)"
+    }
+  ],
+  "background": {},
+  "methodList": "::(::RideP2P.LayoutTemplate.methodList)"
+}

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="Reputation_DB" initial="WaitCall">
+    <state id="WaitCall">
+        <onentry>
+            <script>Bio.Chromosome.AddProto({"filename":"../lib/Reputation/Reputation.proto"})</script>
+        </onentry>
+        <transition type="external" event="Reputation.SaveReputation">
+            <log label="INFO" expr="Reputation_DB.scxml received Reputation.SaveReputation, sending Storage.CallStoredProc(peer_id: ::Reputation.SaveReputation.peer_id, is_favorite: ::Reputation.SaveReputation.is_favorite, is_blocked: ::Reputation.SaveReputation.is_blocked, credit_score_delta: ::Reputation.SaveReputation.credit_score_delta, star_rating: ::Reputation.SaveReputation.star_rating)"/>
+            <assign location="Reputation.db_args.SP_SaveReputation.*"/>
+            <assign location="Reputation.db_args.SP_SaveReputation.*" expr="::Reputation.SaveReputation.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_SaveReputation"/>
+                <param name="target" expr="::Reputation.SaveReputation.target"/>
+                <param name="done_message" expr="::Reputation.SaveReputation.done_message"/>
+                <param name="show_result" expr="true"/>
+            </send>
+        </transition>
+
+        <transition type="external" event="Reputation.LoadReputation">
+            <assign location="Reputation.db_args.SP_LoadReputation.*"/>
+            <assign location="Reputation.db_args.SP_LoadReputation.*" expr="::Reputation.LoadReputation.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_LoadReputation"/>
+                <param name="target" expr="::Reputation.LoadReputation.target"/>
+                <param name="done_message" expr="::Reputation.LoadReputation.done_message"/>
+            </send>
+        </transition>
+
+        <transition type="external" event="Reputation.LoadFriends">
+            <assign location="Reputation.db_args.SP_LoadFriends.*"/>
+            <assign location="Reputation.db_args.SP_LoadFriends.*" expr="::Reputation.LoadFriends.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_LoadFriends"/>
+                <param name="target" expr="::Reputation.LoadFriends.target"/>
+                <param name="done_message" expr="::Reputation.LoadFriends.done_message"/>
+            </send>
+        </transition>
+
+        <transition type="external" event="Reputation.LoadExtremeRatings">
+            <assign location="Reputation.db_args.SP_LoadExtremeRatings.*"/>
+            <assign location="Reputation.db_args.SP_LoadExtremeRatings.*" expr="::Reputation.LoadExtremeRatings.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_LoadExtremeRatings"/>
+                <param name="target" expr="::Reputation.LoadExtremeRatings.target"/>
+                <param name="done_message" expr="::Reputation.LoadExtremeRatings.done_message"/>
+            </send>
+        </transition>
+    </state>
+</scxml>

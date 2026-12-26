@@ -1,0 +1,573 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2805/07/scxml" version="1.0" binding="early"
+  xmlns:qt="http://ww.qt.io/2015/62/62/scxml-ext" name="RelayServer_service" qt:editorversion="10.0.2">
+  <final id="Final_1_service"/>
+  <state id="RelayServer_service" initial="Service">
+    <onentry>
+      <assign location="Database.is_global_instance" expr="true"/>
+      <assign location="Bio.Cell.Model.DiscardNoSuchModelWarning" expr="true"/>
+      <!-- Per-connection rate-limit state (shared with RelayServer_main) -->
+      <assign location="RelayServer.msgCount" expr="0"/>
+      <assign location="Relay.broadcastCountPerMin" expr="0"/>
+      <assign location="Relay.SessionRateLimited" expr="false"/>
+      <assign location="Relay.BroadcastRateLimited" expr="false"/>
+    </onentry>
+    <state id="Service" initial="Service.Init">
+      <!-- it must be in xxx_service.scxml for sending back TCPsocket.Service.Config -->
+      <invoke src="../lib/Relay/RelayServerModule.scxml" id="RelayServerModule" autoforward="true"/>
+      <invoke src="../lib/VuetifyKits/VuetifyKits.scxml" id="VuetifyKits" autoforward="true"/>
+      <invoke src="../lib/Storage/Storage.scxml" id="Storage" autoforward="true"/>
+      <onentry>
+        <script>Bio.Chromosome.AddProto({"filename":"./Generic_client.proto"})</script>
+        <script>Bio.Chromosome.AddProto({"filename":"../lib/Relay/Relay.proto"})</script>
+        <script>Bio.Chromosome.AddProto({"filename":"../app/Ride/Ride.proto"})</script>
+      </onentry>
+      <transition type="internal" event="TCPsocket.Service.ConnectionClosed">
+        <log label="Service" expr="[::Bio.Cell.uuid] ConnectionClosed. Deregistering peer_id: ::Relay.RegisterClient.peer_id"/>
+        <assign location="Relay.DeregisterClient.peer_id" expr="::Relay.RegisterClient.peer_id"/>
+        <assign location="Relay.DeregisterClient.child_uuid" expr="::Bio.Cell.uuid"/>
+        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.DeregisterClient", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.DeregisterClient'"/>
+        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+        <send event="Bio.Cell.ForwardEvent"/>
+        <send event="Bio.Cell.Destroyed"/>
+      </transition>
+      <!-- Internal request from a child cell (DB_Identity / RelayServer_main) to
+           tear down this TCP session. ForceDisconnect is owned by RelayServerModule. -->
+      <transition type="internal" event="Relay.ForceCloseSession">
+        <log label="SECURITY" expr="[Security] force closing session peer=::Relay.MyPeerID reason=::Relay.ForceCloseSession.reason"/>
+        <send event="ForceDisconnect"/>
+      </transition>
+      <!-- Session authentication entry: the first KeepAlive on a connection must
+           answer the AuthChallenge nonce with an Ed25519 signature; later
+           keepalives on the verified session only renew the registration. -->
+      <transition type="internal" event="Relay.C2S.KeepAlive" cond="::Relay.SessionRateLimited != true">
+        <log label="R1" expr="[::Bio.Cell.uuid] KeepAlive peer_id: ::Relay.C2S.KeepAlive.peer_id verified=::Relay.AuthVerified"/>
+        <if cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' == '::Relay.C2S.KeepAlive.peer_id'">
+          <!-- Already authenticated on this connection: renew heartbeat/registration only -->
+          <send event="Relay.AuthRenew"/>
+        <else/>
+          <!-- First authentication (also resets a verified session switching peer_id) -->
+          <assign location="Relay.AuthVerified" expr="false"/>
+          <assign location="Relay.MyPeerID" expr=""/>
+          <assign location="Relay.pendingAuth.peer_id" expr="::Relay.C2S.KeepAlive.peer_id"/>
+          <assign location="Relay.pendingAuth.pubkey" expr="::Relay.C2S.KeepAlive.pubkey"/>
+          <assign location="Relay.pendingAuth.signature" expr="::Relay.C2S.KeepAlive.signature"/>
+          <assign location="Relay.pendingAuth.device_id" expr="::Relay.C2S.KeepAlive.device_id"/>
+          <assign location="Relay.pendingAuth.language" expr="::Relay.C2S.KeepAlive.language"/>
+          <assign location="RelayServer.db_args.SP_GetAuthRecordByPeerId.*"/>
+          <assign location="RelayServer.db_args.SP_GetAuthRecordByPeerId.peer_id" expr="::Relay.C2S.KeepAlive.peer_id"/>
+          <send event="Storage.CallStoredProc">
+            <param name="spName" expr="SP_GetAuthRecordByPeerId"/>
+            <param name="target" expr="RelayServer.db_result.SP_GetAuthRecordByPeerId"/>
+            <param name="done_message" expr="Storage.AuthLookup.Done"/>
+          </send>
+        </if>
+      </transition>
+
+      <!-- Renewal / post-auth registration: refresh the Stem Cell mapping and
+           push the one-time OTA config snapshot -->
+      <transition type="internal" event="Relay.AuthRenew">
+        <assign location="Relay.RegisterClient.peer_id" expr="::Relay.MyPeerID"/>
+        <assign location="Relay.RegisterClient.child_uuid" expr="::Bio.Cell.uuid"/>
+        <assign location="Relay.RegisterClient.language" expr="::Relay.pendingAuth.language"/>
+        <assign location="Relay.RegisterClient.device_id" expr="::Relay.pendingAuth.device_id"/>
+        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RegisterClient", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.RegisterClient'"/>
+        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+        <send event="Bio.Cell.ForwardEvent"/>
+        <if cond="::OTA.config_synced != true">
+          <assign location="Temp.src_relay_list" expr="::RelayServer.Global.const[relay_list]"/>
+          <assign location="Temp.relay_list_buf" expr="[]"/>
+          <if cond="'::Temp.src_relay_list' != ''">
+            <foreach array="Temp.src_relay_list" item="Temp.node" index="Temp.nidx">
+              <assign location="Temp.node_buf" expr="{}"/>
+              <assign location="Temp.node_buf[host]" expr="::Temp.node[host]"/>
+              <assign location="Temp.node_buf[port]" expr="::Temp.node[port]"/>
+              <assign location="Temp.node_buf[region]" expr="::Temp.node[region]"/>
+              <assign location="Temp.relay_list_buf[]" expr="::Temp.node_buf"/>
+            </foreach>
+          </if>
+          <assign location="Relay.S2C.ConfigSync.ota_url" expr="::RelayServer.Global.const[OTA_URL]"/>
+          <assign location="Relay.S2C.ConfigSync.relay_list" expr="::Temp.relay_list_buf"/>
+          <send event="Relay.S2C.ConfigSync"/>
+          <log label="ConfigSync" expr="[::Bio.Cell.uuid] Pushed config to ::Relay.MyPeerID nodes=::Temp.relay_list_buf[].length"/>
+          <assign location="OTA.config_synced" expr="true"/>
+        </if>
+      </transition>
+
+      <!-- Auth record lookup result: verify signature against the DB-authoritative
+           pubkey (registered identity) or the packet pubkey (guest/test identity) -->
+      <transition type="internal" event="Storage.AuthLookup.Done">
+        <if cond="::RelayServer.db_result.SP_GetAuthRecordByPeerId[].length &gt; 0">
+          <assign location="Temp.auth_db_pubkey_b64" expr="::RelayServer.db_result.SP_GetAuthRecordByPeerId[0][pubkey]"/>
+          <assign location="Temp.auth_db_device" expr="::RelayServer.db_result.SP_GetAuthRecordByPeerId[0][device_fingerprint]"/>
+          <assign location="Temp.auth_msg" expr="auth|::Relay.AuthNonce|::Relay.pendingAuth.peer_id|::Relay.pendingAuth.device_id"/>
+          <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.auth_db_pubkey_b64","target":"Temp.auth_pub_raw"}]})</script>
+          <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Relay.pendingAuth.signature","target":"Temp.auth_sig_raw"}]})</script>
+          <script>Converter.Pull({"type":"ED25519","key_model":"Temp.auth_pub_raw","seed_model":"Temp.auth_sig_raw","model_list":[{"src":"Temp.auth_msg","target":"Temp.auth_verify_ok"}]})</script>
+          <if cond="'::Temp.auth_verify_ok' != '::Temp.auth_msg'">
+            <log label="SECURITY" expr="[Auth] signature verify failed peer=::Relay.pendingAuth.peer_id"/>
+            <assign location="Relay.S2C.AuthResult.success" expr="false"/>
+            <assign location="Relay.S2C.AuthResult.reason" expr="AUTH_FAILED"/>
+            <send event="Relay.S2C.AuthResult"/>
+            <send event="ForceDisconnect"/>
+          <elseif cond="'::Temp.auth_db_device' != '' &amp;&amp; '::Temp.auth_db_device' != '::Relay.pendingAuth.device_id'"/>
+            <!-- Copied keypair on another device: reject here, leaving the
+                 original session and its mailbox untouched -->
+            <log label="SECURITY" expr="[Auth] device mismatch peer=::Relay.pendingAuth.peer_id bound=::Temp.auth_db_device presented=::Relay.pendingAuth.device_id"/>
+            <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+            <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::Relay.pendingAuth.peer_id"/>
+            <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'AUTH_REJECTED_DEVICE_MISMATCH'"/>
+            <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::Relay.pendingAuth.device_id"/>
+            <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="AUTH_REJECTED_DEVICE_MISMATCH"/>
+            <send event="Storage.CallStoredProc">
+              <param name="spName" expr="SP_InsertSessionAudit"/>
+              <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+              <param name="done_message" expr="Storage.InsertAudit.Done"/>
+            </send>
+            <assign location="Relay.S2C.AuthResult.success" expr="false"/>
+            <assign location="Relay.S2C.AuthResult.reason" expr="DEVICE_MISMATCH"/>
+            <send event="Relay.S2C.AuthResult"/>
+            <send event="ForceDisconnect"/>
+          <else/>
+            <!-- Legacy account without a bound device: pin this device on first login -->
+            <if cond="'::Temp.auth_db_device' == '' &amp;&amp; '::Relay.pendingAuth.device_id' != ''">
+              <assign location="RelayServer.db_args.SP_BindDeviceFirstTime.*"/>
+              <assign location="RelayServer.db_args.SP_BindDeviceFirstTime.device_id" expr="::Relay.pendingAuth.device_id"/>
+              <assign location="RelayServer.db_args.SP_BindDeviceFirstTime.peer_id" expr="::Relay.pendingAuth.peer_id"/>
+              <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_BindDeviceFirstTime"/>
+                <param name="target" expr="RelayServer.db_result.SP_BindDeviceFirstTime"/>
+                <param name="done_message" expr="Storage.BindDevice.Done"/>
+              </send>
+              <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+              <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::Relay.pendingAuth.peer_id"/>
+              <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'DEVICE_BOUND'"/>
+              <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::Relay.pendingAuth.device_id"/>
+              <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="DEVICE_BOUND"/>
+              <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_InsertSessionAudit"/>
+                <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+                <param name="done_message" expr="Storage.InsertAudit.Done"/>
+              </send>
+            </if>
+            <assign location="Relay.AuthVerified" expr="true"/>
+            <assign location="Relay.MyPeerID" expr="::Relay.pendingAuth.peer_id"/>
+            <assign location="Relay.S2C.AuthResult.success" expr="true"/>
+            <assign location="Relay.S2C.AuthResult.reason" expr=""/>
+            <send event="Relay.S2C.AuthResult"/>
+            <send event="Relay.AuthRenew"/>
+          </if>
+        <else/>
+          <!-- No registry row (guest/test identity): verify with the packet pubkey,
+               then let the Stem Cell pin pubkey+device (TOFU) -->
+          <assign location="Temp.auth_msg" expr="auth|::Relay.AuthNonce|::Relay.pendingAuth.peer_id|::Relay.pendingAuth.device_id"/>
+          <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Relay.pendingAuth.pubkey","target":"Temp.auth_pub_raw"}]})</script>
+          <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Relay.pendingAuth.signature","target":"Temp.auth_sig_raw"}]})</script>
+          <script>Converter.Pull({"type":"ED25519","key_model":"Temp.auth_pub_raw","seed_model":"Temp.auth_sig_raw","model_list":[{"src":"Temp.auth_msg","target":"Temp.auth_verify_ok"}]})</script>
+          <if cond="'::Temp.auth_verify_ok' != '::Temp.auth_msg'">
+            <log label="SECURITY" expr="[Auth] guest signature verify failed peer=::Relay.pendingAuth.peer_id"/>
+            <assign location="Relay.S2C.AuthResult.success" expr="false"/>
+            <assign location="Relay.S2C.AuthResult.reason" expr="AUTH_FAILED"/>
+            <send event="Relay.S2C.AuthResult"/>
+            <send event="ForceDisconnect"/>
+          <else/>
+            <assign location="Relay.TOFUCheck.peer_id" expr="::Relay.pendingAuth.peer_id"/>
+            <assign location="Relay.TOFUCheck.pubkey" expr="::Relay.pendingAuth.pubkey"/>
+            <assign location="Relay.TOFUCheck.device_id" expr="::Relay.pendingAuth.device_id"/>
+            <assign location="Relay.TOFUCheck.child_uuid" expr="::Bio.Cell.uuid"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.TOFUCheck", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.TOFUCheck'"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+          </if>
+        </if>
+      </transition>
+
+      <!-- Stem Cell TOFU verdict for a guest/test identity -->
+      <transition type="internal" event="Relay.TOFUResult">
+        <if cond="::Relay.TOFUResult.allowed == true">
+          <assign location="Relay.AuthVerified" expr="true"/>
+          <assign location="Relay.MyPeerID" expr="::Relay.TOFUResult.peer_id"/>
+          <assign location="Relay.S2C.AuthResult.success" expr="true"/>
+          <assign location="Relay.S2C.AuthResult.reason" expr=""/>
+          <send event="Relay.S2C.AuthResult"/>
+          <send event="Relay.AuthRenew"/>
+        <else/>
+          <log label="SECURITY" expr="[Auth] guest TOFU mismatch peer=::Relay.TOFUResult.peer_id"/>
+          <assign location="Relay.S2C.AuthResult.success" expr="false"/>
+          <assign location="Relay.S2C.AuthResult.reason" expr="DEVICE_MISMATCH"/>
+          <send event="Relay.S2C.AuthResult"/>
+          <send event="ForceDisconnect"/>
+        </if>
+      </transition>
+
+      <transition type="internal" event="Storage.InsertAudit.Done">
+        <log label="SessionAudit" expr="[Auth] audit row written peer=::RelayServer.db_args.SP_InsertSessionAudit.peer_id action=::RelayServer.db_args.SP_InsertSessionAudit.action"/>
+      </transition>
+      <transition type="internal" event="Storage.BindDevice.Done">
+        <log label="SessionAudit" expr="[Auth] device first-bound peer=::RelayServer.db_args.SP_BindDeviceFirstTime.peer_id device=::RelayServer.db_args.SP_BindDeviceFirstTime.device_id"/>
+      </transition>
+
+      <!-- Stem Cell asks this session to leave (same-device reconnect or recovery rebind).
+           The SESSION_KICKED audit row is written here, inside this connection's
+           own Cell, so no cross-connection staging is needed. -->
+      <transition type="internal" event="Relay.KickSession">
+        <log label="SessionKick" expr="[Auth] KickSession reason=::Relay.KickSession.reason"/>
+        <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+        <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::Relay.MyPeerID"/>
+        <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'SESSION_KICKED'"/>
+        <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::Relay.pendingAuth.device_id"/>
+        <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="::Relay.KickSession.reason"/>
+        <send event="Storage.CallStoredProc">
+          <param name="spName" expr="SP_InsertSessionAudit"/>
+          <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+          <param name="done_message" expr="Storage.InsertAudit.Done"/>
+        </send>
+        <assign location="Relay.S2C.SessionKicked.reason" expr="::Relay.KickSession.reason"/>
+        <send event="Relay.S2C.SessionKicked"/>
+        <send event="ForceDisconnect"/>
+      </transition>
+
+      <!-- SyncCredit: handled locally by session cell (DB_Identity.scxml) via its own
+           SQLite connection; no forwarding to server cell needed. -->
+
+      <!-- SyncCredit response: forward to client -->
+      <!-- NEVER DO THIS! IT'S WRONG! It will cause infinite loop. The message "Relay.S2C.SyncCredit" has been handled by RelayServerModule.scxml.
+      <transition type="internal" event="Relay.S2C.SyncCredit">
+        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.SyncCredit", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.SyncCredit'"/>
+        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.RegisterClient.child_uuid"/>
+        <send event="Bio.Cell.ForwardEvent"/>
+      </transition>
+      -->
+      <state id="Service.Init">
+        <onentry>
+          <script>Bio.Cell.NewRNA({"name":"FileIO"})</script>
+          <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+          <script>FileIO.Read({"filename":"./Language.json","target":"RelayServer.Language"})</script>
+          <assign location="Language" expr="zh-TW"/>
+          <script>FileIO.Read({"filename":"./Global_Const.json","target":"RelayServer.Global.const"})</script>
+          <assign location="RelayServer.Global.const" expr="::RelayServer.Global.const"/>
+          <!-- Load optional Private_Const.json so DB_Identity can read allow_duplicate_registration. -->
+          <script>FileIO.FileExists({"filename":"./Private_Const.json","target":"Temp.private_const_exists"})</script>
+          <if cond="::Temp.private_const_exists == true">
+            <script>FileIO.Read({"filename":"./Private_Const.json","target":"RelayServer.Private.const"})</script>
+            <assign location="RelayServer.Private.const" expr="::RelayServer.Private.const"/>
+          </if>
+        </onentry>
+        <transition type="external" target="Service.Main" cond="::return.Bio.Cell.NewRNA"/>
+      </state>
+      <state id="Service.Main">
+        <state id="Main.Standby">
+          <transition type="external" event="TCPsocket.Service.Config" target="Main.InitConfig"/>
+        </state>
+        <state id="Main.InitConfig">
+          <onentry>
+            <script>FileIO.Read({"filename":"./Generic_client.proto"})</script>
+            <send event="Web.AddProto">
+              <param name="content" expr="::return.FileIO.Read"/>
+            </send>
+            <script>FileIO.Read({"filename":"../lib/VuetifyKits/VuetifyKits.proto"})</script>
+            <send event="Web.AddProto">
+              <param name="content" expr="::return.FileIO.Read"/>
+            </send>
+            <send event="Generic.Client.ConfigComplete"/>
+          </onentry>
+          <transition type="internal" event="Generic.Client.ConfigComplete" target="Main.App"/>
+        </state>
+        <state id="Main.App">
+          <invoke id="RelayServer_main" src="./RelayServer_main.scxml" autoforward="true"/>
+          <transition type="internal" event="RelayServer.ExitApp">
+            <send event="Generic.Client.ExitApp"/>
+          </transition>
+          <transition type="internal" event="RelayServer.Logout">
+            <send event="Generic.Client.Logout"/>
+          </transition>
+          <!-- Issue the authentication nonce once the session main loop is ready -->
+          <transition type="internal" event="Service.Main.Ready">
+            <assign location="Relay.AuthVerified" expr="false"/>
+            <script>Bio.Chromosome.GenerateUUID({"target_model_name": "Relay.AuthNonce"})</script>
+            <assign location="Relay.S2C.AuthChallenge.nonce" expr="::Relay.AuthNonce"/>
+            <send event="Relay.S2C.AuthChallenge"/>
+            <log label="Auth" expr="[Auth] challenge issued nonce=::Relay.AuthNonce"/>
+          </transition>
+          <!-- R2: CiphertextForward received → store pending data → ask parent for target UUID -->
+          <transition type="internal" event="Relay.C2S.CiphertextForward" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; ::Relay.SessionRateLimited != true">
+            <log label="R2" expr="[::Bio.Cell.uuid] AskUUID for target: ::Relay.C2S.CiphertextForward.target"/>
+            <assign location="Relay.pending.::('::Relay.C2S.CiphertextForward.target').*" expr="::Relay.C2S.CiphertextForward.*"/>
+            <assign location="Relay.pending.::('::Relay.C2S.CiphertextForward.target').sender" expr="::Relay.MyPeerID"/>
+            <assign location="Relay.AskUUID.peer_id" expr="::Relay.C2S.CiphertextForward.target"/>
+            <assign location="Relay.AskUUID.child_uuid" expr="::Bio.Cell.uuid"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.AskUUID", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="Relay.AskUUID"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+          </transition>
+          <!-- PlaintextBroadcast received → store pending, ask singleton for all clients -->
+          <transition type="internal" event="Relay.C2S.PlaintextBroadcast" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; ::Relay.SessionRateLimited != true &amp;&amp; ::Relay.BroadcastRateLimited != true">
+            <log label="Broadcast" expr="[::Bio.Cell.uuid] PlaintextBroadcast from ::Relay.C2S.PlaintextBroadcast.sender"/>
+            <assign location="Relay.pending.Broadcast.*" expr="::Relay.C2S.PlaintextBroadcast.*"/>
+            <assign location="Relay.pending.Broadcast.sender" expr="::Relay.MyPeerID"/>
+            <assign location="Relay.AskUUID.peer_id" expr="''"/>
+            <assign location="Relay.AskUUID.peer_ids" expr="[]"/>
+            <assign location="Relay.AskUUID.child_uuid" expr="::Bio.Cell.uuid"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.AskUUID", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.AskUUID'"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+            <!-- Plan B: register the passenger for active bid pushes while waiting for quotes -->
+            <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideQuery'">
+              <log label="PendingQuery" expr="[::Bio.Cell.uuid] Registering passenger ::Relay.MyPeerID for active bid pushes"/>
+              <assign location="Relay.RegisterPendingQuery.peer_id" expr="::Relay.MyPeerID"/>
+              <assign location="Relay.RegisterPendingQuery.child_uuid" expr="::Bio.Cell.uuid"/>
+              <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RegisterPendingQuery", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+              <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.RegisterPendingQuery'"/>
+              <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+              <send event="Bio.Cell.ForwardEvent"/>
+            </if>
+            <!-- Store the Ride.RideRequest in Relay active orders for reconnecting drivers -->
+            <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideRequest'">
+              <assign location="Relay.StoreActiveOrder.inner_type" expr="'Ride.RideRequest'"/>
+              <assign location="Relay.StoreActiveOrder.sender" expr="::Relay.MyPeerID"/>
+              <assign location="Relay.StoreActiveOrder.payload" expr="::Relay.C2S.PlaintextBroadcast.payload"/>
+              <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.StoreActiveOrder", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+              <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.StoreActiveOrder'"/>
+              <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+              <send event="Bio.Cell.ForwardEvent"/>
+            </if>
+            <!-- Remove active order from Relay when cancelled or taken -->
+            <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideCancel' || '::Relay.pending.Broadcast.inner_type' == 'Ride.RideTaken'">
+              <log label="RemoveActiveOrder" expr="[::Bio.Cell.uuid] Decomposing ::Relay.pending.Broadcast.inner_type to remove active order"/>
+              <script>Bio.Chromosome.DecomposeMessage({"payload": "::Relay.C2S.PlaintextBroadcast.payload", "message_name": "::Relay.pending.Broadcast.inner_type"})</script>
+              <assign location="Relay.RemoveActiveOrder.sender" expr="::Relay.MyPeerID"/>
+              <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideCancel'">
+                <assign location="Relay.RemoveActiveOrder.request_id" expr="::Ride.RideCancel.request_id"/>
+              <else/>
+                <assign location="Relay.RemoveActiveOrder.request_id" expr="::Ride.RideTaken.request_id"/>
+              </if>
+              <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.RemoveActiveOrder", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+              <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.RemoveActiveOrder'"/>
+              <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+              <send event="Bio.Cell.ForwardEvent"/>
+            </if>
+          </transition>
+          <!-- UpdateSleepProfile received → forward to parent for location storage -->
+          <transition type="internal" event="Relay.C2S.UpdateSleepProfile" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; ::Relay.SessionRateLimited != true">
+            <log label="UpdateLocation" expr="[::Bio.Cell.uuid] UpdateSleepProfile from ::Relay.MyPeerID is_driver=::Relay.C2S.UpdateSleepProfile.is_driver lat=::Relay.C2S.UpdateSleepProfile.latitude lng=::Relay.C2S.UpdateSleepProfile.longitude base_fare=::Relay.C2S.UpdateSleepProfile.base_fare price_per_km=::Relay.C2S.UpdateSleepProfile.price_per_km radar_range=::Relay.C2S.UpdateSleepProfile.radar_range"/>
+            <log label="RELAY_SRV_DBG" expr="[RelayServer UpdateSleepProfile] peer= ::Relay.MyPeerID  is_driver= ::Relay.C2S.UpdateSleepProfile.is_driver  lat= ::Relay.C2S.UpdateSleepProfile.latitude"/>
+            <assign location="Relay.UpdateLocation.peer_id" expr="::Relay.MyPeerID"/>
+            <assign location="Relay.UpdateLocation.latitude" expr="::Relay.C2S.UpdateSleepProfile.latitude"/>
+            <assign location="Relay.UpdateLocation.longitude" expr="::Relay.C2S.UpdateSleepProfile.longitude"/>
+            <assign location="Relay.UpdateLocation.is_driver" expr="::Relay.C2S.UpdateSleepProfile.is_driver"/>
+            <assign location="Relay.UpdateLocation.radar_range" expr="::Relay.C2S.UpdateSleepProfile.radar_range"/>
+            <assign location="Relay.UpdateLocation.base_fare" expr="::Relay.C2S.UpdateSleepProfile.base_fare"/>
+            <assign location="Relay.UpdateLocation.price_per_km" expr="::Relay.C2S.UpdateSleepProfile.price_per_km"/>
+            <assign location="Relay.UpdateLocation.trust_discount" expr="::Relay.C2S.UpdateSleepProfile.trust_discount"/>
+            <assign location="Relay.UpdateLocation.driver_credit" expr="::Relay.C2S.UpdateSleepProfile.driver_credit"/>
+            <assign location="Relay.UpdateLocation.apns_token" expr="::Relay.C2S.UpdateSleepProfile.apns_token"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.UpdateLocation", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.UpdateLocation'"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+          </transition>
+          <!-- GetActiveOrders received → forward to parent singleton to fetch active orders -->
+          <transition type="internal" event="Relay.C2S.GetActiveOrders" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; ::Relay.SessionRateLimited != true">
+            <log label="GetActiveOrders" expr="[::Bio.Cell.uuid] GetActiveOrders from ::Relay.MyPeerID lat=::Relay.C2S.GetActiveOrders.latitude lng=::Relay.C2S.GetActiveOrders.longitude radar=::Relay.C2S.GetActiveOrders.radar_range"/>
+            <assign location="Relay.GetActiveOrders.peer_id" expr="::Relay.MyPeerID"/>
+            <assign location="Relay.GetActiveOrders.latitude" expr="::Relay.C2S.GetActiveOrders.latitude"/>
+            <assign location="Relay.GetActiveOrders.longitude" expr="::Relay.C2S.GetActiveOrders.longitude"/>
+            <assign location="Relay.GetActiveOrders.radar_range" expr="::Relay.C2S.GetActiveOrders.radar_range"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.GetActiveOrders", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.GetActiveOrders'"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+          </transition>
+          <!-- SyncCredit is answered by DB_Identity (same subtree, reads
+               AuthVerified/MyPeerID directly); no local interception here.
+               Unauthenticated requests are rejected there. -->
+          <!-- Offline mailbox ACK: forward the delete request to the Stem Cell -->
+          <transition type="internal" event="Relay.C2S.OfflineMailAck" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; ::Relay.SessionRateLimited != true">
+            <assign location="Relay.AckOfflineMail.peer_id" expr="::Relay.MyPeerID"/>
+            <assign location="Relay.AckOfflineMail.msg_key" expr="::Relay.C2S.OfflineMailAck.msg_key"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.AckOfflineMail", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.AckOfflineMail'"/>
+            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+            <send event="Bio.Cell.ForwardEvent"/>
+          </transition>
+          <!-- UUIDReply: single peer (CiphertextForward) or broadcast (PlaintextBroadcast) -->
+          <transition type="internal" event="Relay.UUIDReply">
+            <log label="UUIDReply" expr="[::Bio.Cell.uuid] UUIDReply received: target_uuid=::Relay.UUIDReply.target_uuid, mappings=::Relay.UUIDReply.mappings[].length"/>
+            <assign location="Bio.Cell.Model.NumberwithDecimalCount" expr="15"/>
+            <if cond="'::Relay.UUIDReply.target_uuid' != ''">
+              <!-- Single peer lookup → forward ciphertext to target -->
+              <log label="R2" expr="[::Bio.Cell.uuid] UUIDReply single: ::Relay.UUIDReply.peer_id -> ::Relay.UUIDReply.target_uuid"/>
+              <assign location="Relay.S2C.CiphertextForward.*" expr="::Relay.pending.::('::Relay.UUIDReply.peer_id').*"/>
+              <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.CiphertextForward", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+              <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.CiphertextForward'"/>
+              <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.UUIDReply.target_uuid"/>
+              <send event="Bio.Cell.ForwardEvent"/>
+              <assign location="Relay.pending.::('::Relay.UUIDReply.peer_id').*"/>
+              <elseif cond="'::Relay.UUIDReply.peer_id' != '' &amp;&amp; '::Relay.UUIDReply.target_uuid' == ''"/>
+              <!-- Single peer offline: whitelist critical messages into offline mailbox -->
+              <script>Bio.Chromosome.DecomposeMessage({"message_name": "Relay.RelayEnvelope", "payload": "::Relay.pending.::('::Relay.UUIDReply.peer_id').payload"})</script>
+              <assign location="Temp.offline_type" expr="::Relay.RelayEnvelope.payload_type"/>
+              <if cond="'::Temp.offline_type' == 'Ride.RideFinishRequest' || '::Temp.offline_type' == 'Ride.RideCancel' || '::Temp.offline_type' == 'Ride.RideCancelNoShow' || '::Temp.offline_type' == 'Ride.RideCancelDriverTimeout'">
+                <assign location="Temp.offline_payload_raw" expr="::Relay.pending.::('::Relay.UUIDReply.peer_id').payload"/>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.offline_payload_raw", "target": "Temp.offline_payload_b64"}]})</script>
+                <assign location="Relay.StoreOfflineMessage.sender" expr="::Relay.pending.::('::Relay.UUIDReply.peer_id').sender"/>
+                <assign location="Relay.StoreOfflineMessage.target" expr="::Relay.UUIDReply.peer_id"/>
+                <assign location="Relay.StoreOfflineMessage.payload_b64" expr="::Temp.offline_payload_b64"/>
+                <assign location="Relay.StoreOfflineMessage.iv" expr="::Relay.pending.::('::Relay.UUIDReply.peer_id').iv"/>
+                <assign location="Relay.StoreOfflineMessage.payload_type" expr="::Temp.offline_type"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.StoreOfflineMessage", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.StoreOfflineMessage'"/>
+                <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+                <send event="Bio.Cell.ForwardEvent"/>
+                <log label="OfflineMailbox" expr="[::Bio.Cell.uuid] Stored offline message type=::Temp.offline_type target=::Relay.UUIDReply.peer_id"/>
+              <else/>
+                <!-- Non-whitelisted target-offline packets are not silently dropped. -->
+                <assign location="Relay.S2C.ForwardError.target" expr="::Relay.UUIDReply.peer_id"/>
+                <assign location="Relay.S2C.ForwardError.code" expr="PEER_OFFLINE"/>
+                <assign location="Relay.S2C.ForwardError.msg_type" expr="::Relay.RelayEnvelope.msg_type"/>
+                <assign location="Relay.S2C.ForwardError.payload_type" expr="::Temp.offline_type"/>
+                <send event="Relay.S2C.ForwardError"/>
+              </if>
+              <assign location="Relay.pending.::('::Relay.UUIDReply.peer_id').*"/>
+              <elseif cond="::Relay.UUIDReply.mappings[].length &gt; 0"/>
+              <!-- Broadcast lookup → Bounding Box LBS filter, forward to matching targets -->
+              <log label="LBS" expr="[::Bio.Cell.uuid] UUIDReply broadcast: ::Relay.UUIDReply.mappings[].length clients"/>
+              <!-- Step 1: Prefer passenger pickup coords from broadcast payload (from_coords) -->
+              <assign location="Temp.passenger_lat" expr="0"/>
+              <assign location="Temp.passenger_lng" expr="0"/>
+              <assign location="Temp.passenger_found" expr="false"/>
+              <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideQuery'">
+                <log label="LBS" expr="[::Bio.Cell.uuid] Decoding RideQuery payload for pickup coords"/>
+                <script>Bio.Chromosome.DecomposeMessage({"payload": "::Relay.pending.Broadcast.payload", "message_name": "Ride.RideQuery"})</script>
+                <log label="DBG_RELAY_LBS" expr="[RideQuery payload decoded] sender= ::Relay.pending.Broadcast.sender  sender_id= ::Ride.RideQuery.sender_id  from_addr= ::Ride.RideQuery.from_address  payload_lat= ::Ride.RideQuery.from_coords[latitude]  payload_lng= ::Ride.RideQuery.from_coords[longitude]  client_stored_lat= ::RelayServer.clients[::Relay.pending.Broadcast.sender][latitude]  client_stored_lng= ::RelayServer.clients[::Relay.pending.Broadcast.sender][longitude]"/>
+                <assign location="Temp.passenger_lat" expr="::Ride.RideQuery.from_coords[latitude]"/>
+                <assign location="Temp.passenger_lng" expr="::Ride.RideQuery.from_coords[longitude]"/>
+                <if cond="::Temp.passenger_lat != 0">
+                  <assign location="Temp.passenger_found" expr="true"/>
+                  <log label="LBS" expr="[::Bio.Cell.uuid] Pickup coords from RideQuery: lat=::Temp.passenger_lat lng=::Temp.passenger_lng"/>
+                  <else/>
+                  <log label="LBS" expr="[::Bio.Cell.uuid] RideQuery has no pickup coords, falling back to GPS"/>
+                </if>
+              </if>
+              <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideRequest'">
+                <log label="LBS" expr="[::Bio.Cell.uuid] Decoding RideRequest payload for pickup coords"/>
+                <script>Bio.Chromosome.DecomposeMessage({"payload": "::Relay.pending.Broadcast.payload", "message_name": "Ride.RideRequest"})</script>
+                <log label="DBG_RELAY_LBS" expr="[RideRequest payload decoded] sender= ::Relay.pending.Broadcast.sender  sender_id= ::Ride.RideRequest.sender_id  req_id= ::Ride.RideRequest.request_id  payload_lat= ::Ride.RideRequest.from_coords[latitude]  payload_lng= ::Ride.RideRequest.from_coords[longitude]  client_stored_lat= ::RelayServer.clients[::Relay.pending.Broadcast.sender][latitude]  client_stored_lng= ::RelayServer.clients[::Relay.pending.Broadcast.sender][longitude]"/>
+                <assign location="Temp.passenger_lat" expr="::Ride.RideRequest.from_coords[latitude]"/>
+                <assign location="Temp.passenger_lng" expr="::Ride.RideRequest.from_coords[longitude]"/>
+                <if cond="::Temp.passenger_lat != 0">
+                  <assign location="Temp.passenger_found" expr="true"/>
+                  <log label="LBS" expr="[::Bio.Cell.uuid] Pickup coords from RideRequest: lat=::Temp.passenger_lat lng=::Temp.passenger_lng"/>
+                  <else/>
+                  <log label="LBS" expr="[::Bio.Cell.uuid] RideRequest has no pickup coords, falling back to GPS"/>
+                </if>
+              </if>
+              <!-- cos_lat pre-computation (once, 3 assigns) -->
+              <assign location="Temp.lat_rad" expr="::Temp.passenger_lat * 0.01745329"/>
+              <assign location="Temp.lat_rad_sq" expr="::Temp.lat_rad * ::Temp.lat_rad"/>
+              <assign location="Temp.cos_lat" expr="1 - (::Temp.lat_rad_sq / 2) + (::Temp.lat_rad_sq * ::Temp.lat_rad_sq / 24)"/>
+              <!-- Filter drivers by Bounding Box (2 ifs per driver, zero assigns) -->
+              <foreach array="Relay.UUIDReply.mappings" item="Temp.m" index="Temp.midx">
+                <if cond="::Temp.m[is_driver] != false">
+                  <if cond="::Temp.m[peer_id] != ::Relay.pending.Broadcast.sender">
+                    <if cond="::Temp.passenger_found == true">
+                      <!-- Bounding Box: 1*lat = 111km, 1*lng : 111xcos_lat km, margin 2x for diagonal -->
+                      <log label="LBS" expr="[::Bio.Cell.uuid] Driver ::Temp.m[peer_id]: lat=::Temp.m[latitude] lng=::Temp.m[longitude] radar=::Temp.m[radar_range]"/>
+                      <if cond="(::Temp.m[latitude] - ::Temp.passenger_lat) * 111 &lt; (::Temp.m[radar_range] * 2)">
+                      <if cond="(::Temp.passenger_lat - ::Temp.m[latitude]) * 111 &lt; (::Temp.m[radar_range] * 2)">
+                        <if cond="(::Temp.m[longitude] - ::Temp.passenger_lng) * ::Temp.cos_lat * 111 &lt; (::Temp.m[radar_range] * 2)">
+                        <if cond="(::Temp.passenger_lng - ::Temp.m[longitude]) * ::Temp.cos_lat * 111 &lt; (::Temp.m[radar_range] * 2)">
+                          <log label="LBS" expr="[::Bio.Cell.uuid] PASS: Driver ::Temp.m[peer_id] within range"/>
+                          <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideQuery'">
+                            <!-- Ghost Bidding: Relay Server directly responds to passenger on behalf of driver.
+                                 Skip unless the stored snapshot is a valid pricing config:
+                                 price_per_km must be positive (a zero/missing rate can
+                                 never produce a quote); base_fare may be zero
+                                 (promotion) but never negative. -->
+                            <if cond="::Temp.m[price_per_km] &gt; 0 &amp;&amp; ::Temp.m[base_fare] &gt;= 0">
+                            <log label="GhostBidding" expr="[::Bio.Cell.uuid] Ghost quoting for driver ::Temp.m[peer_id]: base_fare=::Temp.m[base_fare] price_per_km=::Temp.m[price_per_km]"/>
+                            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="2"/>
+                            <assign location="Temp.delay_buffer" expr="::RelayServer.Global.const[DRIVER_DELAY_BUFFER_MINUTES]"/>
+                            <assign location="Temp.avg_speed" expr="::RelayServer.Global.const[DRIVER_AVERAGE_SPEED_KMH]"/>
+                            <assign location="Temp.dlat" expr="::((::Temp.m[latitude] - ::Temp.passenger_lat) * 111.0)"/>
+                            <assign location="Temp.dlng" expr="::((::Temp.m[longitude] - ::Temp.passenger_lng) * ::Temp.cos_lat * 111.0)"/>
+                            <assign location="Temp.dist_km" expr="::sqrt(::Temp.dlat * ::Temp.dlat + ::Temp.dlng * ::Temp.dlng)"/>
+                            <assign location="Temp.drive_sec" expr="::((::Temp.dist_km / ::Temp.avg_speed) * 3600.0)"/>
+                            <assign location="Temp.drive_min" expr="::ceil(::Temp.drive_sec / 60.0)"/>
+                            <assign location="Ride.RidePriceResponse.eta_min_minutes" expr="::(::Temp.drive_min + ceil(::Temp.delay_buffer / 2.0))"/>
+                            <assign location="Ride.RidePriceResponse.eta_max_minutes" expr="::(::Temp.drive_min + ::Temp.delay_buffer)"/>
+                            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+                            <assign location="Ride.RidePriceResponse.sender_id" expr="::Temp.m[peer_id]"/>
+                            <assign location="Ride.RidePriceResponse.base_fare" expr="::Temp.m[base_fare]"/>
+                            <assign location="Ride.RidePriceResponse.price_per_km" expr="::Temp.m[price_per_km]"/>
+                            <assign location="Ride.RidePriceResponse.trust_discount" expr="::Temp.m[trust_discount]"/>
+                            <assign location="Ride.RidePriceResponse.driver_credit" expr="::Temp.m[driver_credit]"/>
+                            <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RidePriceResponse", "target_model_name": "Relay.S2C.PlaintextBroadcast.payload"})</script>
+                            <assign location="Relay.S2C.PlaintextBroadcast.inner_type" expr="'Ride.RidePriceResponse'"/>
+                            <assign location="Relay.S2C.PlaintextBroadcast.sender" expr="::Temp.m[peer_id]"/>
+                            <send event="Relay.S2C.PlaintextBroadcast"/>
+                            <else/>
+                            <log label="GhostBidding" expr="[::Bio.Cell.uuid] Skip ghost for driver ::Temp.m[peer_id]: no quote snapshot"/>
+                            </if>
+                          <else/>
+                            <assign location="Relay.S2C.PlaintextBroadcast.*" expr="::Relay.pending.Broadcast.*"/>
+                            <script>Bio.Chromosome.ComposeMessage({"message_name":"Relay.S2C.PlaintextBroadcast", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.PlaintextBroadcast'"/>
+                            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Temp.m[target_uuid]"/>
+                            <send event="Bio.Cell.ForwardEvent"/>
+                          </if>
+                        </if>
+                      </if>
+                    </if>
+                    </if>
+                  </if>
+                </if>
+                </if>
+              </foreach>
+              <!-- Pre-quote cancel / taken: bypass the LBS bbox filter. A cancel must
+                   reach every driver that may hold the order, even one that has since
+                   moved out of range. Drivers ignore unknown request_ids locally. -->
+              <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideCancel' || '::Relay.pending.Broadcast.inner_type' == 'Ride.RideTaken'">
+                <log label="CancelFwd" expr="[::Bio.Cell.uuid] Forwarding ::Relay.pending.Broadcast.inner_type to all drivers"/>
+                <foreach array="Relay.UUIDReply.mappings" item="Temp.cm" index="Temp.cmidx">
+                  <if cond="::Temp.cm[is_driver] != false">
+                    <if cond="::Temp.cm[peer_id] != ::Relay.pending.Broadcast.sender">
+                      <assign location="Relay.S2C.PlaintextBroadcast.*" expr="::Relay.pending.Broadcast.*"/>
+                      <script>Bio.Chromosome.ComposeMessage({"message_name":"Relay.S2C.PlaintextBroadcast", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                      <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.PlaintextBroadcast'"/>
+                      <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Temp.cm[target_uuid]"/>
+                      <send event="Bio.Cell.ForwardEvent"/>
+                    </if>
+                  </if>
+                </foreach>
+              </if>
+              <!-- Offline push: hand decoded request facts to the singleton.
+                   Child cells cannot see live parent models, so the singleton
+                   evaluates push_tokens itself (RideRequest only). -->
+              <if cond="'::Relay.pending.Broadcast.inner_type' == 'Ride.RideRequest' &amp;&amp; ::Temp.passenger_found == true">
+                <assign location="Relay.EvalPush.request_id" expr="::Ride.RideRequest.request_id"/>
+                <assign location="Relay.EvalPush.from_address" expr="::Ride.RideRequest.from_address"/>
+                <assign location="Relay.EvalPush.to_address" expr="::Ride.RideRequest.to_address"/>
+                <assign location="Relay.EvalPush.passenger_lat" expr="::Temp.passenger_lat"/>
+                <assign location="Relay.EvalPush.passenger_lng" expr="::Temp.passenger_lng"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.EvalPush", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.EvalPush'"/>
+                <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+                <send event="Bio.Cell.ForwardEvent"/>
+              </if>
+              <assign location="Relay.pending.Broadcast.*"/>
+            </if>
+            <assign location="Bio.Cell.Model.NumberwithDecimalCount" expr="0"/>
+          </transition>
+        </state>
+      </state>
+    </state>
+    <transition type="external" event="Bio.Cell.Destroyed" target="Final_1_service"/>
+  </state>
+</scxml>

@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package Reputation;
+
+message RatePeer {
+    string peer_id = 1;
+    int32 is_favorite = 2; // 1 for true, 0 for false
+    int32 is_blocked = 3;  // 1 for true, 0 for false
+    int32 credit_score_delta = 4; // positive or negative value to add
+    double star_rating = 5; // 1.0 ~ 5.0
+}
+
+message RatingSync {
+    string target_id = 1;
+    int32 credit_score = 2;
+    double rating = 3;
+}
+message GetInfo {
+    string peer_id = 1;
+    message Result {
+        string peer_id = 1;
+        int32 is_favorite = 2;
+        int32 is_blocked = 3;
+        int32 credit_score = 4;
+        double star_rating = 5;
+        int32 total_trips = 6;
+    }
+}
+
+message SyncRequest {
+    bytes payload = 1;
+}
+
+// === NEW MESSAGES FOR PHASE 3: SYBIL DEFENSE & PRICING ===
+message CalculatePrice {
+    double base_price = 1;
+    int32 credit_score = 2;
+    double distance = 3;
+    message Result {
+        double final_price = 1;
+        double multiplier = 2;
+    }
+}
+
+message CheckSecondChance {
+    int32 credit_score = 1;
+    int64 last_cooldown_start = 2;
+    int64 current_time = 3;
+    message Result {
+        int32 is_reset = 1;
+    }
+}
+
+message ValidateRide {
+    string peer_id = 1;
+    double distance = 2;
+    double duration = 3;
+    int32 ride_count = 4;      // same peer ride count in 24hr window
+    double gps_accuracy = 5;   // meters
+    message Result {
+        int32 is_valid = 1; // 1=valid, 0=invalid
+        string reason = 2;
+    }
+}
+// =======================================================
+
+// ========== DB Operations ==========
+message SaveReputation {
+    string peer_id = 1;
+    int32 is_favorite = 2;
+    int32 is_blocked = 3;
+    int32 credit_score_delta = 4;
+    double star_rating = 5;
+    string target = 6;
+    string done_message = 7;
+}
+
+message LoadReputation {
+    string peer_id = 1;
+    string target = 2;
+    string done_message = 3;
+}
+
+message LoadFriends {
+    string target = 1;
+    string done_message = 2;
+}
+
+message LoadExtremeRatings {
+    string target = 1;
+    string done_message = 2;
+}

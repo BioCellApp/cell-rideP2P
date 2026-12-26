@@ -1,0 +1,76 @@
+{
+  "id": "::DriverOrders.currentRequest.sender_id",
+  "style": "padding: 14px 16px; margin: 8px 0; background: rgba(255,255,255,0.06); border-radius: 12px; border-left: 3px solid var(--color-primary); cursor: pointer;",
+  "component": "Section",
+  "subcomponent": "div",
+  "items": [
+    {
+      "component": "div",
+      "style": "font-size: 0.8rem; color: var(--color(--text-muted)); margin-bottom: 4px;",
+      "content": "::RideP2P.Language[::Language][ride_request_pickup_location]"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 1rem; font-weight: 600; color: rgba(255,255,255,0.9); margin-bottom: 8px;",
+      "content": "::DriverOrders.currentRequest.from_address"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 0.8rem; color: var(--color(--text-muted)); margin-bottom: 4px;",
+      "content": "::RideP2P.Language[::Language][ride_request_dropoff_location]"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 1rem; font-weight: 600; color: rgba(255,255,255,0.9);",
+      "content": "::DriverOrders.currentRequest.to_address"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 0.8rem; color: var(--color(--text-muted)); margin-top: 8px;",
+      "content": "::RideP2P.Language[::Language][ride_request_remark_label]",
+      "invisible": "::(::DriverOrders.currentRequest.remark == '')"
+    },
+    {
+      "component": "div",
+      "style": "font-size: 0.9rem; color: rgba(255,255,255,0.85); margin-bottom: 8px;",
+      "content": "::DriverOrders.currentRequest.remark",
+      "invisible": "::(::DriverOrders.currentRequest.remark == '')"
+    },
+    {
+      "id": "quote_request_id_input",
+      "component": "v-text-field",
+      "value": "::DriverOrders.currentRequest.request_id",
+      "invisible": true,
+      "type": "text"
+    },
+    {
+      "id": "negotiated_price_input",
+      "component": "v-text-field",
+      "label": "::RideP2P.Language[::Language][driver_negotiated_price_label]",
+      "value": "::(::DriverOrders.negotiatedPrice[::DriverOrders.currentRequest.request_id])",
+      "type": "number",
+      "outlined": true,
+      "dense": true,
+      "backgroundColor": "rgba(255,255,255,0.02)",
+      "color": "primary",
+      "style": "margin-top: 10px;"
+    },
+    {
+      "id": "quote_remark_input",
+      "component": "v-textarea",
+      "label": "::RideP2P.Language[::Language][common_remark]",
+      "hint": "::RideP2P.Language[::Language][driver_negotiate_reason_placeholder]",
+      "outlined": true,
+      "dense": true,
+      "backgroundColor": "rgba(255,255,255,0.02)",
+      "color": "primary",
+      "style": "margin-top: 4px;"
+    },
+    {
+      "id": "send_quote_btn",
+      "component": "button",
+      "style": "margin-top: 12px; width: 100%; padding: 12px; border-radius: 8px; font-weight: 600; text-transform: none; letter-spacing: 0.5px; transition: all 0.2s; background: var(--color-primary); color: #ffffff;",
+      "content": "::RideP2P.Language[::Language][driver_send_offer]"
+    }
+  ]
+}

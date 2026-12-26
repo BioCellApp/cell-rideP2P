@@ -1,0 +1,426 @@
+syntax = "proto3";
+
+package Relay;
+
+// --- Application-level Events ---
+
+message Ready
+{
+}
+
+message SendCiphertext
+{
+    string target = 1;        // 目標 peer_id
+    bytes payload = 2;        // RelayEnvelope serialized bytes (encrypted or plaintext)
+    string iv = 3;            // AES-256-GCM Initialization Vector (empty for plaintext)
+}
+
+// Relay payload wrapper: distinguishes KeyExchange (plaintext) from encrypted app messages
+message RelayEnvelope
+{
+    int32 msg_type = 1;       // 1=KeyExchange.Init, 2=KeyExchange.Response, 3=Encrypted, 4=PlaintextDirect
+    bytes data = 2;           // Inner message bytes (KeyExchange proto, AES-GCM ciphertext, or plaintext app msg)
+    string payload_type = 3;  // App payload type (e.g. "Safety.Alert"), for msg_type=3 and msg_type=4
+}
+
+// App-level announcement pushed by Relay Server (inner_type of S2C.PlaintextBroadcast)
+message Announcement
+{
+    repeated string texts = 1;
+}
+
+// --- Client-to-Server (C2S) ---
+
+message C2S
+{
+    message PlaintextBroadcast
+    {
+        string inner_type = 1;
+        string sender = 2;
+        bytes payload = 3;
+        string pubkey = 4;
+        string signature = 5;
+    }
+
+    message CiphertextForward
+    {
+        string target = 1;        // 目標 peer_id
+        bytes payload = 2;        // AES-256-GCM 加密後的密文
+        string iv = 3;            // AES-256-GCM Initialization Vector
+        string sender = 4;        // Relay 自動填入，app 不需設定
+    }
+
+    message KeepAlive
+    {
+        string peer_id = 1;
+        string language = 2;      // raw navigator.language, e.g. zh-TW / zh-CN / en-US
+        string pubkey = 3;        // Base64 Ed25519 public key (32 bytes)
+        string signature = 4;     // Base64 Ed25519 signature over auth|<nonce>|<peer_id>|<device_id>
+        string device_id = 5;     // Persistent device identifier
+    }
+
+    message SyncCredit
+    {
+        string peer_id = 1;
+    }
+
+    message UpdateCredit
+    {
+        string peer_id = 1;
+        double credit = 2; // deprecated: absolute value, ignored by Relay (delta is authoritative)
+        double delta = 3;
+        string counterparty_id = 4;
+        string request_id = 5;
+        string counterparty_sig = 6; // Base64 Ed25519 signature over credit:<request_id>:<peer_id> by counterparty
+    }
+
+    // H2 negative receipt: the victim signs a reputation receipt against the
+    // counterparty. Relay only stores/forwards it; it never arbitrates truth.
+    // Canonical signed string:
+    // PenaltyReceipt|<subject_peer_id>|<request_id>|<reason>|<occurred_at_ms>|<evidence_hash>
+    message PenaltyReceiptSubmit
+    {
+        string subject_peer_id = 1;
+        string request_id = 2;
+        string reason = 3; // no_show | driver_timeout | cancel_unverified
+        string evidence_hash = 4;
+        int64 occurred_at_ms = 5;
+        string signature = 6; // Base64 Ed25519 signature by the issuer (session peer)
+    }
+
+    message PenaltyReceiptQuery
+    {
+        string subject_peer_id = 1;
+        repeated string subject_peer_ids = 2; // batch form; when non-empty it wins over field 1
+    }
+
+    // Completion-signature rebuttal: the subject proves the accuser signed a
+    // RideFinishRequest for the same order, invalidating its penalty receipt.
+    // Canonical: RideFinishRequest|<request_id>|<lbs 0/1>|<qr 0/1>|<voice 0/1>
+    message PenaltyReceiptRebuttal
+    {
+        string subject_peer_id = 1;
+        string issuer_peer_id = 2;
+        string request_id = 3;
+        bool lbs_verified = 4;
+        bool qr_verified = 5;
+        bool voice_verified = 6;
+        string signature = 7; // Base64 Ed25519 RideFinishRequest signature by the issuer
+    }
+
+    message UpdateSleepProfile
+    {
+        string mode = 1;
+        double latitude = 2;
+        double longitude = 3;
+        double radar_range = 4;
+        string fcm_token = 5;
+        bool is_driver = 6;
+        double base_fare = 7;
+        double price_per_km = 8;
+        double trust_discount = 9;
+        int32 driver_credit = 10;
+        string apns_token = 11;
+    }
+
+    message BackupIdentityReq
+    {
+        string voiceprint_hash = 1;
+        bytes pubkey = 2;
+        string device_fingerprint = 3;
+        string peer_id = 4;
+    }
+
+    message RecoverIdentityReq
+    {
+        string voiceprint_hash = 1;
+        string device_id = 2;     // new device to rebind on successful voiceprint recovery
+    }
+
+    message OfflineMailAck
+    {
+        string msg_key = 1;       // offline_msg_key echoed back after successful client-side decrypt/dispatch
+    }
+
+    message RatingSync
+    {
+        bytes payload = 1;
+    }
+
+    message BroadcastSecure
+    {
+        repeated string targets = 1;  // list of target peer_ids
+        repeated bytes payloads = 2;  // encrypted payloads (one per target, same order)
+        repeated string ivs = 3;      // IVs (one per target, same order)
+        string sender = 4;            // sender peer_id (auto-filled by relay)
+    }
+
+    message GetActiveOrders
+    {
+        string peer_id = 1;
+        double latitude = 2;
+        double longitude = 3;
+        double radar_range = 4;
+    }
+}
+
+// --- Server-to-Client (S2C) ---
+
+message S2C
+{
+    message ForwardError
+    {
+        string target = 1;        // Target peer_id
+        string code = 2;          // Error code, e.g. "PEER_OFFLINE"
+        int32 msg_type = 3;       // Original RelayEnvelope.msg_type (1=Init, 2=Resp, 3=Enc, 4=Plain)
+        string payload_type = 4;  // Original RelayEnvelope.payload_type (when applicable)
+    }
+
+    message PlaintextBroadcast
+    {
+        string inner_type = 1;
+        string sender = 2;
+        bytes payload = 3;
+        string pubkey = 4;
+        string signature = 5;
+    }
+
+    message CiphertextForward
+    {
+        string sender = 1;        // 原始訊息來源
+        string target = 2;        // 目標接收者
+        bytes payload = 3;        // AES-256-GCM 加密後的密文
+        string iv = 4;            // AES-256-GCM Initialization Vector
+        string offline_msg_key = 5; // Non-empty only for offline mailbox delivery; client must ACK before deletion
+    }
+
+    // Sent by Relay Server right after TCP connect; client must sign and return via C2S.KeepAlive
+    message AuthChallenge
+    {
+        string nonce = 1;
+    }
+
+    // Relay Server verdict for a KeepAlive authentication attempt
+    message AuthResult
+    {
+        bool success = 1;
+        string reason = 2;        // e.g. "AUTH_FAILED" / "DEVICE_MISMATCH" when success == false
+    }
+
+    // Relay Server kicks this session (replaced by same-device reconnect or voiceprint recovery rebind)
+    message SessionKicked
+    {
+        string reason = 1;        // e.g. "RECONNECT_REPLACED" / "DEVICE_REBOUND"
+    }
+
+    message BackupIdentityRes
+    {
+        bool success = 1;
+        string error_msg = 2;
+    }
+
+    message RecoverIdentityRes
+    {
+        string pubkey = 1;
+    }
+
+    message SyncCredit
+    {
+        double credit_score = 1;
+    }
+
+    message PenaltyReceiptRecord
+    {
+        string issuer_peer_id = 1;
+        string subject_peer_id = 2;
+        string request_id = 3;
+        string reason = 4;
+        string evidence_hash = 5;
+        int64 occurred_at_ms = 6;
+        string signature = 7;
+        bool rebutted = 8;
+    }
+
+    message PenaltyReceiptReply
+    {
+        // JSON array string of PenaltyReceiptRecord-shaped objects: repeated
+        // message assignment is not supported by the model layer, so the Relay
+        // serializes the rows and the client parses them.
+        string receipts_json = 1;
+    }
+
+    message RatingSyncRes
+    {
+        bool success = 1;
+    }
+
+    message RelayNode
+    {
+        string host = 1;          // domain or IP
+        int32 port = 2;
+        string region = 3;        // e.g. "TW" / "CN" / "GLOBAL"
+    }
+
+    // Config snapshot pushed by Relay on registration (doc/OTA_HOT_UPDATE_PLAN.md)
+    message ConfigSync
+    {
+        string ota_url = 1;
+        repeated RelayNode relay_list = 2;
+    }
+}
+
+// --- Internal Bio.Cell Events (child → parent Stem Cell) ---
+
+message RegisterPendingQuery
+{
+    string peer_id = 1;          // passenger peer_id waiting for driver quotes
+    string child_uuid = 2;       // passenger connection (service child) to push replies to
+}
+
+message EvalPush
+{
+    string request_id = 1;       // RideRequest ID (dedup/log only)
+    string from_address = 2;     // pickup text for the notification body
+    string to_address = 3;       // dropoff text for the notification body
+    double passenger_lat = 4;    // decoded pickup latitude
+    double passenger_lng = 5;    // decoded pickup longitude
+}
+
+message RegisterClient
+{
+    string peer_id = 1;
+    string child_uuid = 2;
+    string language = 3;      // raw navigator.language, e.g. zh-TW / zh-CN / en-US
+    string device_id = 4;     // persistent device id presented at authentication time
+}
+
+// Internal: Stem Cell asks a service child to kick its current session
+message KickSession
+{
+    string reason = 1;        // e.g. "RECONNECT_REPLACED" / "DEVICE_REBOUND"
+}
+
+// Internal: Stem Cell kicks the online session of the given peer (voiceprint recovery rebind)
+message KickPeerById
+{
+    string peer_id = 1;
+    string reason = 2;
+}
+
+// Internal: client ACKed an offline mailbox message; Stem Cell deletes it by key
+message AckOfflineMail
+{
+    string peer_id = 1;
+    string msg_key = 2;
+}
+
+// Internal: guest/test identity (no registry row) TOFU pinning request to the Stem Cell
+message TOFUCheck
+{
+    string peer_id = 1;
+    string pubkey = 2;        // Base64 Ed25519 public key from the KeepAlive packet
+    string device_id = 3;
+    string child_uuid = 4;    // service child to reply to
+}
+
+// Internal: Stem Cell verdict for a TOFUCheck
+message TOFUResult
+{
+    string peer_id = 1;
+    bool allowed = 2;
+    string child_uuid = 3;
+}
+
+message DeregisterClient
+{
+    string peer_id = 1;
+    string child_uuid = 2;
+}
+
+message StoreActiveOrder
+{
+    string inner_type = 1;
+    string sender = 2;
+    bytes payload = 3;
+    string pubkey = 4;
+    string signature = 5;
+}
+
+message RemoveActiveOrder
+{
+    string request_id = 1;
+    string sender = 2;
+}
+
+message GetActiveOrders
+{
+    string peer_id = 1;
+    double latitude = 2;
+    double longitude = 3;
+    double radar_range = 4;
+}
+
+message AskUUID
+{
+    string peer_id = 1;          // single peer lookup (legacy)
+    string child_uuid = 2;
+    repeated string peer_ids = 3; // multi-peers lookup for broadcast
+}
+
+message UUIDMapping
+{
+    string peer_id = 1;
+    string target_uuid = 2;
+    double latitude = 3;
+    double longitude = 4;
+    double radar_range = 5;
+    bool is_driver = 6;
+    double base_fare = 7;
+    double price_per_km = 8;
+    double trust_discount = 9;
+    int32 driver_credit = 10;
+}
+
+message UUIDReply
+{
+    string peer_id = 1;               // single peer_id (legacy)
+    string target_uuid = 2;           // single UUID (legacy)
+    repeated UUIDMapping mappings = 3; // multiple UUIDs for broadcast
+}
+
+message Connect
+{
+    string host = 1;
+    int32 port = 2;
+    string peer_id = 3;
+}
+
+message Disconnect
+{
+    message Result
+    {
+    }
+}
+
+message UpdateLocation
+{
+    string peer_id = 1;
+    double latitude = 2;
+    double longitude = 3;
+    double radar_range = 4;
+    bool is_driver = 5;
+    double base_fare = 6;
+    double price_per_km = 7;
+    double trust_discount = 8;
+    int32 driver_credit = 9;
+    string apns_token = 10;
+}
+
+message StoreOfflineMessage
+{
+    string sender = 1;
+    string target = 2;
+    string payload_b64 = 3;
+    string iv = 4;
+    string payload_type = 5;
+}

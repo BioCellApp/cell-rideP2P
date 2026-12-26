@@ -1,0 +1,53 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "component": "div",
+      "style": "text-align: left; font-size: 1.8rem; font-weight: bold; margin: 30px 5% 16px; color: rgba(255,255,255,0.9);",
+      "content": "::RideP2P.Language[::Language][passenger_waiting_title]"
+    },
+    {
+      "component": "div",
+      "style": "text-align: center; padding: 12px; margin: 0px 5% 16px; background: rgba(var(--color-primary-rgb), 0.15); border-radius: 12px; font-weight: 600; color: var(--color-primary);",
+      "content": "::RideP2P.Language[::Language][passenger_waiting_searching]"
+    },
+    {
+      "id": "order_confirm_waiting_notice",
+      "component": "div",
+      "style": "text-align: center; padding: 12px; margin: 0px 5% 16px; background: rgba(33, 150, 243, 0.15); border: 1px solid rgba(33, 150, 243, 0.5); border-radius: 12px; font-weight: 600; color: #64B5F6;",
+      "invisible": "::(::RideP2P.UIState.orderConfirmWaitingVisible != true)",
+      "content": "::RideP2P.Language[::Language][order_confirm_waiting]"
+    },
+    {
+      "id": "offer_count_badge",
+      "component": "div",
+      "style": "text-align: center; font-size: 0.9rem; color: var(--color(--text-muted)); margin: 0px 5% 12px; min-height: 20px;",
+      "content": "::DriverOffers.countText"
+    },
+    {
+      "id": "offers_list",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "margin: 0px 5% 16px;",
+      "items": "::(::DriverOffers.list)"
+    },
+    {
+      "id": "no_offers_spinner",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "text-align: center; padding: 40px 0;",
+      "invisible": "::(!::DriverOffers.isEmpty)"
+    },
+    {
+      "id": "cancel_request_btn",
+      "component": "v-btn",
+      "class": "bg-primary text-white",
+      "style": "width: 90%; margin: 0px 5% 16px; font-size: 1rem; height: 48px; border-radius: 16px; font-weight: bold;",
+      "content": "::RideP2P.Language[::Language][passenger_waiting_cancel_request]"
+    }
+  ],
+  "methodList": []
+}

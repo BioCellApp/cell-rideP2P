@@ -1,0 +1,17 @@
+{
+  "bottomSheetItems": [
+    {
+      "id": "user_banned_card",
+      "component": "div",
+      "style": "clear: left; padding: 24px 16px; margin: 24px 5% 12px; background: rgba(255, 60, 60, 0.15); border: 2px solid #ff5252; border-radius: 16px; text-align: center; font-size: 1.5rem; font-weight: bold; color: #ff5252;",
+      "content": "::RideP2P.Language[::Language][user_banned_title]"
+    },
+    {
+      "id": "user_banned_msg",
+      "component": "div",
+      "style": "margin: 0px 5% 24px; text-align: center; font-size: 1rem; color: rgba(255,255,255,0.85); line-height: 1.6;",
+      "content": "::RideP2P.Language[::Language][user_banned_message]"
+    }
+  ],
+  "methodList": []
+}

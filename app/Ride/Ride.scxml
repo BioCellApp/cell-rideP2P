@@ -1,0 +1,442 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+    xmlns:ears="http://antigravity.ai/ears"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+    xmlns:cell="http://antigravity.ai/cell" version="1.0" name="Ride" binding="early" initial="Ride.Init">
+    <cell:editorinfo viewport="348.28;33.65;0.1468"/>
+    <state id="Ride" initial="Ride.Init">
+        <cell:editorinfo geometry="2328.00;3170.00;-20;-20;220;124"/>
+        <state id="Ride.Init">
+            <cell:editorinfo geometry="88.00;148.00;-20;-20;310;70"/>
+            <onentry>
+                <script>Bio.Cell.NewRNA({"name":"Timer"})</script>
+                <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+                <log label="Ride" expr="[INIT] Ride.scxml loaded, uuid=::Bio.Cell.uuid"/>
+            </onentry>
+            <transition target="Ride.Idle" type="external"/>
+        </state>
+        <state id="Ride.Idle">
+            <cell:editorinfo geometry="2328.00;3170.00;-20;-20;220;124"/>
+            <transition event="UI.Show.RideRequest" target="Ride.Discovery" type="external"/>
+            <transition event="Ride.GetHistory" target="Ride.QueryHistory" type="external"/>
+            <transition event="Ride.RideRequest" target="Ride.AwaitingAcceptance" type="external">
+                <assign location="Ride_Temp.passenger_id" expr="::Ride.RideRequest.sender_id"/>
+                <assign location="Ride_Temp.ride_request" expr="::Ride.RideRequest"/>
+            </transition>
+        </state>
+        <state id="Ride.Discovery">
+            <cell:editorinfo geometry="1292.00;3819.00;-20;-20;264;124"/>
+            <onentry>
+                <!-- No re-send of UI.Show.RideRequest here: this state is only ever
+                     entered via the Ride.Idle transition on that same event, so the
+                     broadcast that got us here already reached UIDispatcher in the same
+                     macrostep. Echoing it re-entered State_RideRequest a second time and
+                     shipped a full Layout with an empty mapCenter, wiping the GPS fix. -->
+                <send event="Identity.GetInfo">
+                    <param name="trigger" expr="true"/>
+                </send>
+            </onentry>
+            <transition event="Ride.Internal.RideQuery" type="internal">
+                <log label="Ride" expr="[TX RideQuery] sender=::RideP2P.User.account from=::Ride.Internal.RideQuery.from_address" />
+                <log label="DBG_RIDE" expr="[RX Ride.Internal.RideQuery] from_coords.lat= ::Ride.Internal.RideQuery.from_coords[latitude]  from_coords.lng= ::Ride.Internal.RideQuery.from_coords[longitude]  currentLat= ::RideRequest.currentLat  currentLng= ::RideRequest.currentLng"/>
+                <assign location="Ride.RideQuery.*" expr="::Ride.Internal.RideQuery.*"/>
+                <assign location="Ride.RideQuery.sender_id" expr="::RideP2P.User.account"/>
+                <assign location="Ride.RideQuery.distance" expr="0"/>
+                <log label="DBG_RIDE" expr="[TX Ride.RideQuery before compose] lat= ::Ride.RideQuery.from_coords[latitude]  lng= ::Ride.RideQuery.from_coords[longitude]"/>
+                <assign location="Ride_Temp.coords_valid" expr="false"/>
+                <if cond="'::Ride.RideQuery.from_coords[latitude]' != '' &amp;&amp; '::Ride.RideQuery.from_coords[longitude]' != '' &amp;&amp; '::Ride.RideQuery.to_coords[latitude]' != '' &amp;&amp; '::Ride.RideQuery.to_coords[longitude]' != ''">
+                    <if cond="::Ride.RideQuery.from_coords[latitude] != 0 &amp;&amp; ::Ride.RideQuery.to_coords[latitude] != 0">
+                        <assign location="Ride_Temp.coords_valid" expr="true"/>
+                    </if>
+                </if>
+                <if cond="::Ride_Temp.coords_valid">
+                    <!-- SCXML owns distance: recompute from coords (plane approx),
+                         overriding the frontend value -->
+                    <assign location="Ride_Temp.ddx" expr="::((::Ride.RideQuery.from_coords[latitude] - ::Ride.RideQuery.to_coords[latitude]) * 111)"/>
+                    <assign location="Ride_Temp.lat_rad" expr="::(::Ride.RideQuery.from_coords[latitude] * 0.01745329)"/>
+                    <assign location="Ride_Temp.cos_lat" expr="::(1 - (::Ride_Temp.lat_rad * ::Ride_Temp.lat_rad / 2))"/>
+                    <assign location="Ride_Temp.ddy" expr="::((::Ride.RideQuery.from_coords[longitude] - ::Ride.RideQuery.to_coords[longitude]) * 111 * ::Ride_Temp.cos_lat)"/>
+                    <if cond="::Ride_Temp.ddx &lt; 0">
+                        <assign location="Ride_Temp.ddx" expr="::(::Ride_Temp.ddx * -1)"/>
+                    </if>
+                    <if cond="::Ride_Temp.ddy &lt; 0">
+                        <assign location="Ride_Temp.ddy" expr="::(::Ride_Temp.ddy * -1)"/>
+                    </if>
+                    <if cond="::Ride_Temp.ddx &gt; ::Ride_Temp.ddy">
+                        <assign location="Ride.RideQuery.distance" expr="::(::Ride_Temp.ddx + ::Ride_Temp.ddy * 0.4)"/>
+                        <else/>
+                        <assign location="Ride.RideQuery.distance" expr="::(::Ride_Temp.ddy + ::Ride_Temp.ddx * 0.4)"/>
+                    </if>
+                    <!-- Publish for UIDispatcher display/quoting (same macrostep order unsafe to read) -->
+                    <assign location="RideRequest.distance" expr="::Ride.RideQuery.distance"/>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideQuery", "target_model_name": "Ride.RideQuery.payload"})</script>
+                    <log label="test1" expr="payload size= ::Ride.RideQuery.payload[].size"/>
+                    <send event="P2PNetwork.BroadcastPlaintext">
+                        <param name="payload_type" expr="Ride.RideQuery"/>
+                        <param name="payload" expr="::Ride.RideQuery.payload"/>
+                    </send>
+                    <else/>
+                    <log label="Ride" expr="[ERROR] RideQuery aborted: missing valid from_coords or to_coords"/>
+                </if>
+            </transition>
+            <transition event="Ride.RidePriceResponse" type="internal">
+                <log label="Ride" expr="[RX RidePriceResponse] from=::Ride.RidePriceResponse.sender_id"/>
+            </transition>
+            <transition event="Ride.Internal.RideRequest" target="Ride.DriverOffers" type="external">
+                <log label="Ride" expr="[TX RideRequest] internal remark=::Ride.Internal.RideRequest.remark, from=::Ride.Internal.RideRequest.from_address, from_coords=::Ride.Internal.RideRequest.from_coords, to_coords=::Ride.Internal.RideRequest.to_coords"/>
+                <log label="DBG_RIDE" expr="[RX Ride.Internal.RideRequest] from_coords.lat= ::Ride.Internal.RideRequest.from_coords[latitude]  from_coords.lng= ::Ride.Internal.RideRequest.from_coords[longitude]  currentLat= ::RideRequest.currentLat  currentLng= ::RideRequest.currentLng"/>
+                <assign location="Ride.RideRequest.*" expr="::Ride.Internal.RideRequest.*"/>
+                <assign location="Ride.RideRequest.sender_id" expr="::RideP2P.User.account"/>
+                <assign location="Ride.RideRequest.passenger_credit" expr="::RideP2P.User.credit"/>
+                <assign location="Ride.RideRequest.distance" expr="0"/>
+                <!-- Stamp the request with a real local epoch-ms (microsecond precision from Timer.Now, converted) -->
+                <script>Timer.Now({"id":"rideTxTime","target_model_name":"Temp.ride_tx_time"})</script>
+                <assign location="Ride.RideRequest.timestamp" expr="::(::Temp.ride_tx_time.epoch / 1000)"/>
+                <assign location="Ride_Temp.coords_valid" expr="false"/>
+                <if cond="'::Ride.RideRequest.from_coords[latitude]' != '' &amp;&amp; '::Ride.RideRequest.from_coords[longitude]' != '' &amp;&amp; '::Ride.RideRequest.to_coords[latitude]' != '' &amp;&amp; '::Ride.RideRequest.to_coords[longitude]' != ''">
+                    <if cond="::Ride.RideRequest.from_coords[latitude] != 0 &amp;&amp; ::Ride.RideRequest.to_coords[latitude] != 0">
+                        <assign location="Ride_Temp.coords_valid" expr="true"/>
+                    </if>
+                </if>
+                <if cond="::Ride_Temp.coords_valid">
+                    <log label="DBG_RIDE" expr="[TX Ride.RideRequest before compose] lat= ::Ride.RideRequest.from_coords[latitude]  lng= ::Ride.RideRequest.from_coords[longitude]"/>
+                    <!-- SCXML owns distance: recompute from coords (plane approx),
+                         overriding the frontend value -->
+                    <assign location="Ride_Temp.ddx" expr="::((::Ride.RideRequest.from_coords[latitude] - ::Ride.RideRequest.to_coords[latitude]) * 111)"/>
+                    <assign location="Ride_Temp.lat_rad" expr="::(::Ride.RideRequest.from_coords[latitude] * 0.01745329)"/>
+                    <assign location="Ride_Temp.cos_lat" expr="::(1 - (::Ride_Temp.lat_rad * ::Ride_Temp.lat_rad / 2))"/>
+                    <assign location="Ride_Temp.ddy" expr="::((::Ride.RideRequest.from_coords[longitude] - ::Ride.RideRequest.to_coords[longitude]) * 111 * ::Ride_Temp.cos_lat)"/>
+                    <if cond="::Ride_Temp.ddx &lt; 0">
+                        <assign location="Ride_Temp.ddx" expr="::(::Ride_Temp.ddx * -1)"/>
+                    </if>
+                    <if cond="::Ride_Temp.ddy &lt; 0">
+                        <assign location="Ride_Temp.ddy" expr="::(::Ride_Temp.ddy * -1)"/>
+                    </if>
+                    <if cond="::Ride_Temp.ddx &gt; ::Ride_Temp.ddy">
+                        <assign location="Ride.RideRequest.distance" expr="::(::Ride_Temp.ddx + ::Ride_Temp.ddy * 0.4)"/>
+                        <else/>
+                        <assign location="Ride.RideRequest.distance" expr="::(::Ride_Temp.ddy + ::Ride_Temp.ddx * 0.4)"/>
+                    </if>
+                    <assign location="Ride.RideRequest.passenger_pubkey" expr="::my_pubkey"/>
+                    <log label="Ride" expr="[TX RideRequest] mapped from_coords=::Ride.RideRequest.from_coords, to_coords=::Ride.RideRequest.to_coords"/>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideRequest", "target_model_name": "Ride.RideRequest.payload"})</script>
+                    <send event="Relay.C2S.PlaintextBroadcast">
+                        <param name="inner_type" expr="Ride.RideRequest"/>
+                        <param name="payload" expr="::Ride.RideRequest.payload"/>
+                    </send>
+                    <else/>
+                    <log label="Ride" expr="[ERROR] RideRequest aborted: missing valid from_coords or to_coords"/>
+                </if>
+            </transition>
+            <!-- Pre-quote cancel from quote-gathering screen: notify drivers only
+                 when a request was actually published, then reset to Idle -->
+            <transition event="Ride.Cancel" target="Ride.Idle" type="external">
+                <if cond="'::Ride.RideRequest.request_id' != ''">
+                    <assign location="Ride.RideCancel.request_id" expr="::Ride.RideRequest.request_id"/>
+                    <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideRequest.request_id"/>
+                    <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                    <if cond="::my_privkey[].length &gt; 40"><script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "my_privkey", "target": "Temp.my_ed_seed"}]})</script></if>
+                    <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.sign_msg","target":"Temp.sig_raw"}]})</script>
+                    <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.sig_raw","target":"Ride.RideCancel.signature"}]})</script>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideCancel", "target_model_name": "Ride.RideCancel.payload"})</script>
+                    <send event="P2PNetwork.BroadcastPlaintext">
+                        <param name="payload_type" expr="Ride.RideCancel"/>
+                        <param name="payload" expr="::Ride.RideCancel.payload"/>
+                    </send>
+                </if>
+            </transition>
+        </state>
+        <state id="Ride.DriverOffers">
+            <cell:editorinfo geometry="1821.50;745.00;-20;-20;260;70"/>
+            <transition event="Ride.AcceptQuote" target="Ride.AwaitingDriver" type="external">
+                <assign location="Ride.RideAccept.request_id" expr="::DriverOffers.offer_request_id"/>
+                <assign location="Ride.RideAccept.passenger_name" expr="::IdentityProfile[name]"/>
+                <assign location="Ride.RideAccept.phone" expr="::IdentityProfile[phone]"/>
+                <assign location="Ride.RideAccept.price" expr="::DriverOffers.offer_price"/>
+                <assign location="Ride.RideAccept.passenger_pubkey" expr="::my_pubkey"/>
+                <if cond="'::DriverOffers.offer_photo_hash' == ''">
+                    <assign location="Ride.RideAccept.need_photo" expr="false"/>
+                <else/>
+                    <assign location="Temp.cached_front" expr="::PhotoCache[::DriverOffers.offer_photo_hash][front]"/>
+                    <if cond="::Temp.cached_front[].length ＞ 0">
+                        <assign location="Ride.RideAccept.need_photo" expr="false"/>
+                    <else/>
+                        <assign location="Ride.RideAccept.need_photo" expr="true"/>
+                    </if>
+                </if>
+                <!-- Counterparty credit receipt: sign credit:<request_id>:<driver_id> for Relay verification -->
+                <assign location="Temp.sign_msg" expr="credit:::Ride.RideAccept.request_id::(':')::DriverOffers.offer_driver_id"/>
+                <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                <if cond="::my_privkey[].length &gt; 40"><script>Converter.Pull({"type":"BASE64","model_list":[{"src":"my_privkey","target":"Temp.my_ed_seed"}]})</script></if>
+                <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.sign_msg","target":"Temp.credit_sig_raw"}]})</script>
+                <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.credit_sig_raw","target":"Temp.credit_sig_b64"}]})</script>
+                <assign location="Ride.RideAccept.credit_receipt_sig" expr="::Temp.credit_sig_b64"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideAccept", "target_model_name": "Ride.RideAccept.payload"})</script>
+                <send event="P2PNetwork.SendSecure">
+                    <param name="target_id" expr="::DriverOffers.offer_driver_id"/>
+                    <param name="payload_type" expr="Ride.RideAccept"/>
+                    <param name="payload" expr="::Ride.RideAccept.payload"/>
+                </send>
+                <!-- Keep retry data for scheme (a): re-send secure accept after key exchange. -->
+                <assign location="OrderConfirmed.confirmed" expr="false"/>
+                <assign location="RideP2P.UIState.orderConfirmWaitingVisible" expr="true"/>
+                <assign location="RideP2P.AwaitingAccept.request_id" expr="::Ride.RideAccept.request_id"/>
+                <assign location="RideP2P.AwaitingAccept.passenger_name" expr="::Ride.RideAccept.passenger_name"/>
+                <assign location="RideP2P.AwaitingAccept.phone" expr="::Ride.RideAccept.phone"/>
+                <assign location="RideP2P.AwaitingAccept.price" expr="::Ride.RideAccept.price"/>
+                <assign location="RideP2P.AwaitingAccept.need_photo" expr="::Ride.RideAccept.need_photo"/>
+                <assign location="RideP2P.AwaitingAccept.passenger_pubkey" expr="::Ride.RideAccept.passenger_pubkey"/>
+                <assign location="RideP2P.AwaitingAccept.driver_id" expr="::DriverOffers.offer_driver_id"/>
+                <!-- Keep the exact serialized payload so retries resend the original bytes -->
+                <assign location="RideP2P.AwaitingAccept.payload" expr="::Ride.RideAccept.payload"/>
+            </transition>
+            <transition event="Ride.Cancel" target="Ride.Cancelled" type="external">
+                <!-- Pre-accept cancel: no offer exists yet, so the published
+                     RideRequest id (not the unset offer id) identifies the order -->
+                <assign location="Ride.RideCancel.request_id" expr="::Ride.RideRequest.request_id"/>
+                <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideRequest.request_id"/>
+                <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                <if cond="::my_privkey[].length &gt; 40"><script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "my_privkey", "target": "Temp.my_ed_seed"}]})</script></if>
+                <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.sign_msg","target":"Temp.sig_raw"}]})</script>
+                <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.sig_raw","target":"Ride.RideCancel.signature"}]})</script>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideCancel", "target_model_name": "Ride.RideCancel.payload"})</script>
+                <send event="P2PNetwork.BroadcastPlaintext">
+                    <param name="payload_type" expr="Ride.RideCancel"/>
+                    <param name="payload" expr="::Ride.RideCancel.payload"/>
+                </send>
+            </transition>
+        </state>
+        <state id="Ride.AwaitingDriver">
+            <cell:editorinfo geometry="2220.00;1340.00;-20;-20;290;70"/>
+            <onentry>
+                <send event="RideStatus"/>
+            </onentry>
+            <transition event="RideStatus" target="Ride.InTransit" type="external"/>
+            <transition event="Ride.RideCancel" type="internal">
+              <assign location="Temp.cancel_sig_ok" expr="false"/>
+              <assign location="Temp.cancel_pub_b64" expr="::DriverOffers.offer_driver_pubkey"/>
+              <if cond="'::Temp.cancel_pub_b64' == ''"><assign location="Temp.cancel_pub_b64" expr="::DriverOrders.currentRequest.passenger_pubkey"/></if>
+              <assign location="Temp.cancel_sig_b64" expr="::Ride.RideCancel.signature"/>
+              <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+              <if cond="'::Temp.cancel_pub_b64' != '' &amp;&amp; '::Temp.cancel_sig_b64' != ''">
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_pub_b64","target":"Temp.cancel_pub_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_sig_b64","target":"Temp.cancel_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.cancel_pub_raw","seed_model":"Temp.cancel_sig_raw","model_list":[{"src":"Temp.sign_msg","target":"Temp.cancel_sig_ok"}]})</script>
+              <else/>
+                <assign location="Temp.cancel_sig_ok" expr="false"/>
+              </if>
+              <if cond="'::Temp.cancel_sig_ok' == '::Temp.sign_msg'"><send event="Internal.RideCancelVerified"/><else><log label="SECURITY" expr="[Ride] drop cancel: missing/invalid Ed25519 sig request_id= ::Ride.RideCancel.request_id"/></else></if>
+            </transition>
+            <transition event="Internal.RideCancelVerified" target="Ride.Cancelled" type="external"/>
+            <transition event="Ride.RideTaken" target="Ride.Cancelled" type="external"/>
+            <!-- Cancellation dispatch is owned by the main state machine's typed payload path. -->
+            <transition event="Ride.Cancel" target="Ride.Cancelled" type="external"/>
+        </state>
+        <state id="Ride.InTransit">
+            <cell:editorinfo geometry="262.00;1935.00;-20;-20;240;70"/>
+            <transition event="RideStatus" target="Ride.Completed" type="external"/>
+            <transition event="Ride.RideCancel" type="internal">
+              <assign location="RideP2P.PendingAccept.active" expr="false"/>
+              <assign location="Temp.cancel_sig_ok" expr="false"/>
+              <assign location="Temp.cancel_pub_b64" expr="::DriverOffers.offer_driver_pubkey"/>
+              <if cond="'::Temp.cancel_pub_b64' == ''"><assign location="Temp.cancel_pub_b64" expr="::DriverOrders.currentRequest.passenger_pubkey"/></if>
+              <assign location="Temp.cancel_sig_b64" expr="::Ride.RideCancel.signature"/>
+              <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+              <if cond="'::Temp.cancel_pub_b64' != '' &amp;&amp; '::Temp.cancel_sig_b64' != ''">
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_pub_b64","target":"Temp.cancel_pub_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_sig_b64","target":"Temp.cancel_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.cancel_pub_raw","seed_model":"Temp.cancel_sig_raw","model_list":[{"src":"Temp.sign_msg","target":"Temp.cancel_sig_ok"}]})</script>
+              <else/>
+                <assign location="Temp.cancel_sig_ok" expr="false"/>
+              </if>
+              <if cond="'::Temp.cancel_sig_ok' == '::Temp.sign_msg'"><send event="Internal.RideCancelVerified"/><else><log label="SECURITY" expr="[Ride] drop cancel: missing/invalid Ed25519 sig request_id= ::Ride.RideCancel.request_id"/></else></if>
+            </transition>
+            <transition event="Internal.RideCancelVerified" target="Ride.Cancelled" type="external">
+              <assign location="RideP2P.CancelledRequests[::Ride.RideCancel.request_id]" expr="true"/>
+            </transition>
+            <transition event="Ride.RideTaken" target="Ride.Cancelled" type="external"/>
+            <!-- Confirmed-order cancellation is dispatched by the main state machine with a
+                 typed payload (Ride.RideCancelNoShow / Ride.RideCancelDriverTimeout). Sending a
+                 plain RideCancel from here races that message and can suppress the penalty. -->
+            <transition event="Ride.Cancel" target="Ride.Cancelled" type="external"/>
+        </state>
+        <state id="Ride.Completed">
+            <cell:editorinfo geometry="262.00;2530.00;-20;-20;240;70"/>
+            <onentry>
+                <script>Timer.Now({"id":"rideCompletedTime","target_model_name":"Temp.ride_completed_time"})</script>
+                <assign location="Ride_Temp.ride_id" expr="'ride_'::(::Temp.ride_completed_time.epoch / 1000)"/>
+                <assign location="Ride_Temp.query" expr="INSERT INTO ride_history (ride_id, driver_id, passenger_id, price, status, timestamp) VALUES (::Ride_Temp.ride_id, ::Ride_Temp.driver_id, ::Ride_Temp.pubkey, ::Ride_Temp.price, COMPLETED, ::(::Temp.ride_completed_time.epoch / 1000))"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::Ride_Temp.query"/>
+                    <param name="done_message" expr="Storage.Execute.Result"/>
+                </send>
+            </onentry>
+            <transition event="Storage.Execute.Result" target="Ride.Idle" type="external"/>
+        </state>
+
+        <state id="Ride.AwaitingAcceptance">
+            <cell:editorinfo geometry="3070.00;150.00;-20;-20;330;70"/>
+            <transition event="Ride.RideAccept" target="Ride.EnRoute" type="external"/>
+            <transition event="Ride.Cancel" target="Ride.Cancelled" type="external">
+                <if cond="'::Ride.Cancel.request_id' != ''">
+                    <assign location="Ride.RideCancel.request_id" expr="::Ride.Cancel.request_id"/>
+                <else/>
+                    <assign location="Ride.RideCancel.request_id" expr="::DriverOrders.currentRequest.request_id"/>
+                </if>
+                <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+                <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                <if cond="::my_privkey[].length &gt; 40"><script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "my_privkey", "target": "Temp.my_ed_seed"}]})</script></if>
+                <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.sign_msg","target":"Temp.sig_raw"}]})</script>
+                <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.sig_raw","target":"Ride.RideCancel.signature"}]})</script>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideCancel", "target_model_name": "Ride.RideCancel.payload"})</script>
+                <if cond="'::Ride.Cancel.driver_id' != ''">
+                    <send event="P2PNetwork.SendPlaintext">
+                        <param name="target_id" expr="::Ride.Cancel.driver_id"/>
+                        <param name="payload_type" expr="Ride.RideCancel"/>
+                        <param name="payload" expr="::Ride.RideCancel.payload"/>
+                    </send>
+                <else/>
+                    <send event="P2PNetwork.SendPlaintext">
+                        <param name="target_id" expr="::DriverOrders.currentRequest.sender_id"/>
+                        <param name="payload_type" expr="Ride.RideCancel"/>
+                        <param name="payload" expr="::Ride.RideCancel.payload"/>
+                    </send>
+                </if>
+            </transition>
+            <transition event="Ride.RideCancel" type="internal">
+              <assign location="Temp.cancel_sig_ok" expr="false"/>
+              <assign location="Temp.cancel_pub_b64" expr="::DriverOffers.offer_driver_pubkey"/>
+              <if cond="'::Temp.cancel_pub_b64' == ''"><assign location="Temp.cancel_pub_b64" expr="::DriverOrders.currentRequest.passenger_pubkey"/></if>
+              <assign location="Temp.cancel_sig_b64" expr="::Ride.RideCancel.signature"/>
+              <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+              <if cond="'::Temp.cancel_pub_b64' != '' &amp;&amp; '::Temp.cancel_sig_b64' != ''">
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_pub_b64","target":"Temp.cancel_pub_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_sig_b64","target":"Temp.cancel_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.cancel_pub_raw","seed_model":"Temp.cancel_sig_raw","model_list":[{"src":"Temp.sign_msg","target":"Temp.cancel_sig_ok"}]})</script>
+              <else/>
+                <assign location="Temp.cancel_sig_ok" expr="false"/>
+              </if>
+              <if cond="'::Temp.cancel_sig_ok' == '::Temp.sign_msg'"><send event="Internal.RideCancelVerified"/><else><log label="SECURITY" expr="[Ride] drop cancel: missing/invalid Ed25519 sig request_id= ::Ride.RideCancel.request_id"/></else></if>
+            </transition>
+            <transition event="Internal.RideCancelVerified" target="Ride.Cancelled" type="external"/>
+            <transition event="Ride.RideTaken" target="Ride.Cancelled" type="external"/>
+        </state>
+        <state id="Ride.EnRoute">
+            <cell:editorinfo geometry="1457.50;745.00;-20;-20;220;70"/>
+            <transition event="Ride.DriverArrived" target="Ride.AwaitingBoarding" type="external">
+                <send event="P2PNetwork.SendSecure">
+                    <param name="target_id" expr="::Ride.DriverArrived.driver_id"/>
+                    <param name="payload" expr="RideStatus_ARRIVED"/>
+                </send>
+            </transition>
+            <transition event="Ride.RideCancel" type="internal">
+              <assign location="Temp.cancel_sig_ok" expr="false"/>
+              <assign location="Temp.cancel_pub_b64" expr="::DriverOffers.offer_driver_pubkey"/>
+              <if cond="'::Temp.cancel_pub_b64' == ''"><assign location="Temp.cancel_pub_b64" expr="::DriverOrders.currentRequest.passenger_pubkey"/></if>
+              <assign location="Temp.cancel_sig_b64" expr="::Ride.RideCancel.signature"/>
+              <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+              <if cond="'::Temp.cancel_pub_b64' != '' &amp;&amp; '::Temp.cancel_sig_b64' != ''">
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_pub_b64","target":"Temp.cancel_pub_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cancel_sig_b64","target":"Temp.cancel_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.cancel_pub_raw","seed_model":"Temp.cancel_sig_raw","model_list":[{"src":"Temp.sign_msg","target":"Temp.cancel_sig_ok"}]})</script>
+              <else/>
+                <assign location="Temp.cancel_sig_ok" expr="false"/>
+              </if>
+              <if cond="'::Temp.cancel_sig_ok' == '::Temp.sign_msg'"><send event="Internal.RideCancelVerified"/><else><log label="SECURITY" expr="[Ride] drop cancel: missing/invalid Ed25519 sig request_id= ::Ride.RideCancel.request_id"/></else></if>
+            </transition>
+            <transition event="Internal.RideCancelVerified" target="Ride.Cancelled" type="external"/>
+            <transition event="Ride.RideTaken" target="Ride.Cancelled" type="external"/>
+            <transition event="Ride.Cancel" target="Ride.Cancelled" type="external">
+                <if cond="'::Ride.Cancel.request_id' != ''">
+                    <assign location="Ride.RideCancel.request_id" expr="::Ride.Cancel.request_id"/>
+                <else/>
+                    <assign location="Ride.RideCancel.request_id" expr="::DriverOrders.currentRequest.request_id"/>
+                </if>
+                <assign location="Temp.sign_msg" expr="Ride.RideCancel|::Ride.RideCancel.request_id"/>
+                <assign location="Temp.my_ed_seed" expr="::my_privkey"/>
+                <if cond="::my_privkey[].length &gt; 40"><script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "my_privkey", "target": "Temp.my_ed_seed"}]})</script></if>
+                <script>Converter.Push({"type":"ED25519","key_model":"Temp.my_ed_seed","model_list":[{"src":"Temp.sign_msg","target":"Temp.sig_raw"}]})</script>
+                <script>Converter.Push({"type":"BASE64","model_list":[{"src":"Temp.sig_raw","target":"Ride.RideCancel.signature"}]})</script>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideCancel", "target_model_name": "Ride.RideCancel.payload"})</script>
+                <if cond="'::Ride.Cancel.driver_id' != ''">
+                    <send event="P2PNetwork.SendPlaintext">
+                        <param name="target_id" expr="::Ride.Cancel.driver_id"/>
+                        <param name="payload_type" expr="Ride.RideCancel"/>
+                        <param name="payload" expr="::Ride.RideCancel.payload"/>
+                    </send>
+                <else/>
+                    <send event="P2PNetwork.SendPlaintext">
+                        <param name="target_id" expr="::DriverOrders.currentRequest.sender_id"/>
+                        <param name="payload_type" expr="Ride.RideCancel"/>
+                        <param name="payload" expr="::Ride.RideCancel.payload"/>
+                    </send>
+                </if>
+            </transition>
+        </state>
+        <state id="Ride.AwaitingBoarding">
+            <cell:editorinfo geometry="2654.00;1340.00;-20;-20;310;70"/>
+            <transition event="Ride.StartTrip" target="Ride.InTransit_Driver" type="external">
+                <send event="P2PNetwork.SendSecure">
+                    <param name="target_id" expr="::Ride.StartTrip.driver_id"/>
+                    <param name="payload" expr="RideStatus_IN_TRANSIT"/>
+                </send>
+            </transition>
+        </state>
+        <state id="Ride.InTransit_Driver">
+            <cell:editorinfo geometry="1943.00;1935.00;-20;-20;310;70"/>
+            <transition event="Ride.CompleteTrip" target="Ride.Completed_Driver" type="external">
+                <send event="P2PNetwork.SendSecure">
+                    <param name="target_id" expr="::Ride.CompleteTrip.driver_id"/>
+                    <param name="payload" expr="RideStatus_COMPLETED"/>
+                </send>
+            </transition>
+        </state>
+        <state id="Ride.Completed_Driver">
+            <cell:editorinfo geometry="2726.50;2530.00;-20;-20;310;70"/>
+            <onentry>
+                <script>Timer.Now({"id":"rideCompletedDriverTime","target_model_name":"Temp.ride_completed_driver_time"})</script>
+                <assign location="Ride_Temp.ride_id" expr="'ride_'::(::Temp.ride_completed_driver_time.epoch / 1000)"/>
+                <assign location="Ride_Temp.query" expr="INSERT INTO ride_history (ride_id, driver_id, passenger_id, price, status, timestamp) VALUES (::Ride_Temp.ride_id, ::Ride_Temp.pubkey, ::Ride_Temp.sender, ::Ride_Temp.price, COMPLETED, ::(::Temp.ride_completed_driver_time.epoch / 1000))"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::Ride_Temp.query"/>
+                    <param name="done_message" expr="Storage.Execute.Result"/>
+                </send>
+            </onentry>
+            <transition event="Storage.Execute.Result" target="Ride.Idle" type="external"/>
+        </state>
+        <state id="Ride.Cancelled">
+            <cell:editorinfo geometry="860.00;1935.00;-20;-20;240;70"/>
+            <onentry>
+                <log label="Ride" expr="Ride cancelled, returning to Idle"/>
+            </onentry>
+            <transition target="Ride.Idle" type="external"/>
+        </state>
+        <state id="Ride.QueryHistory">
+            <cell:editorinfo geometry="1700.00;3819.00;-20;-20;270;70"/>
+            <onentry>
+                <assign location="Ride_Temp.offset" expr="(::Ride.GetHistory.page - 1) * ::Ride.GetHistory.page_size"/>
+                <assign location="Ride_Temp.query" expr="SELECT * FROM ride_history ORDER BY timestamp DESC LIMIT ::Ride.GetHistory.page_size OFFSET ::Ride_Temp.offset"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::Ride_Temp.query"/>
+                    <param name="show_result" expr="true"/>
+                    <param name="done_message" expr="Ride.GetHistory.Result"/>
+                </send>
+            </onentry>
+            <transition event="Ride.GetHistory.Result" target="Ride.Idle" type="external"/>
+        </state>
+        <state id="Ride.SOS_Broadcast">
+            <cell:editorinfo geometry="1784.00;1340.00;-20;-20;280;70"/>
+            <onentry>
+                <send event="Storage.Query"/>
+            </onentry>
+            <transition event="Storage.Query.Result" target="Ride.InTransit" type="external">
+                <send event="P2PNetwork.BroadcastSecure">
+                    <param name="payload" expr="RideSOS"/>
+                </send>
+            </transition>
+    </state>
+    <transition event="UI.Show.RideRequest" target="Ride.Discovery" type="external"/>
+    <transition event="Bio.Cell.Destroyed" target="Ride.Final" type="external"/>
+    </state>
+    <final id="Ride.Final"/>
+</scxml>

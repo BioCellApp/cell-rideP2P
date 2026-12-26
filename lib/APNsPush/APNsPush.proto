@@ -1,0 +1,14 @@
+syntax = "proto3";
+package APNsPush;
+
+message Send
+{
+	string token = 1;
+	string peerId = 2;
+	bytes title = 3;
+	bytes content = 4;
+	string keyId = 5;
+	string teamId = 6;
+	string topic = 7;
+	string p8path = 8;
+}

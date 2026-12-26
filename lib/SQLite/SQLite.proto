@@ -1,0 +1,56 @@
+syntax = "proto3";
+package SQLite;
+
+// SQLite C++ module (loaded via Bio.Cell.NewRNA).
+// This is the low-level synchronous API. For async usage via SCXML, use Storage.scxml instead.
+
+message Open
+{
+	string path = 1;        // Database file path (e.g. "../data/p2p_data.db")
+	string key = 2;         // Encryption key for SQLCipher (leave empty if unencrypted)
+	message Result
+	{
+		bool success = 1;
+	}
+}
+
+message Close
+{
+}
+
+message Execute
+{
+	string sql = 1;         // SQL statement to execute. For multi-statement SQL, store in <assign> first.
+	string target = 2;      // (optional) Model path to store query result as JSON array string.
+	                        // Access with bracket notation: ::target[0][column_name].
+	bool show_result = 3;   // If true, logs the SQL statement to console for debugging.
+	message Result
+	{
+		bool success = 1;
+	}
+}
+
+message CreateStoredProc
+{
+	bool show_result = 1;               // If true, logs the SQL statement to console.
+	repeated string batch_list = 2;     // (optional) List of batch SQL statements to execute.
+	bool rollback_if_error = 3;         // If true, rolls back on error.
+	string name = 4;                    // SP name to create (e.g. "SP_SaveVehicle")
+	string done_message = 5;            // Event name fired when SP creation completes.
+	string err_message = 6;             // Event name fired on error.
+	bool disable_only_full_group_by = 7; // (optional) Disable ONLY_FULL_GROUP_BY mode.
+	string full_script = 8;             // SQL with ? placeholders (e.g. "INSERT INTO t VALUES (?, ?)")
+	string param_list = 9;              // JSON array of model paths for each ? (e.g. '["Vehicle.db_args.uuid"]')
+}
+
+message CallStoredProc
+{
+	string name = 1;                    // SP name to call (must be created first via CreateStoredProc)
+	string callback_message = 2;        // Event name fired per row. Each column written to ::EventName.column_name.
+	bool show_result = 3;               // If true, logs the SQL statement to console.
+	string done_message = 4;            // Event name fired when all rows are processed.
+	string err_message = 5;             // Event name fired on error.
+	string target = 6;                  // Model path to store entire result as JSON array string.
+	                                    // Access with bracket notation: ::target[0][column_name].
+	                                    // JSON cannot store binary (BLOB) data.
+}

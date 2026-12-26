@@ -1,0 +1,107 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "ride_radar_section_wrapper",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "width: 100%; height: 100%;",
+      "items": [
+        {
+          "id": "ride_quotes_count",
+          "component": "div",
+          "style": "text-align: left; font-size: 1.8rem; font-weight: bold; margin: 30px 5% 16px; color: rgba(255,255,255,0.9);",
+          "content": "::RideP2P.Language[::Language][ride_request_quotes_count]"
+        },
+        {
+          "id": "price_estimate_card",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border-radius: 16px; padding: 16px; margin: 0px 5% 16px;",
+          "items": [
+            {
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; margin: 0px 5% 12px;",
+              "items": [
+                {
+                  "component": "h3",
+                  "style": "font-size: 1rem; font-weight: 700; color: rgba(255,255,255,0.8);",
+                  "content": "::RideP2P.Language[::Language][ride_request_estimated_price]"
+                },
+                {
+                  "id": "price_range",
+                  "component": "div",
+                  "style": "font-size: 1.4rem; font-weight: 800; color: var(--color-primary);",
+                  "content": "::RideRequest.priceRange"
+                }
+              ]
+            },
+            {
+              "id": "distance_display",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--color-text-muted); margin: 0px 5% 8px;",
+              "items": [
+                {
+                  "component": "span",
+                  "content": "::RideP2P.Language[::Language][ride_request_estimated_distance]"
+                },
+                {
+                  "id": "distance_value_numberDouble",
+                  "component": "span",
+                  "content": "#::RideRequest.distance# km"
+                }
+              ]
+            },
+            {
+              "id": "driver_eta_display",
+              "component": "div",
+              "style": "display: flex; justify-content: center; font-size: 0.95rem; color: #34D399; font-weight: 700; margin: 4px 5% 8px;",
+              "content": "::RideRequest.etaText",
+              "invisible": "::(::RideRequest.etaText == '')"
+            },
+            {
+              "id": "active_nodes_display",
+              "component": "div",
+              "style": "display: flex; justify-content: center; font-size: 0.85rem; color: var(--color-primary); font-weight: bold;",
+              "content": "::RideRequest.activeNodesText"
+            }
+          ]
+        },
+        {
+          "id": "restricted_alert",
+          "component": "div",
+          "style": "clear: left; margin: 0px 5% 16px; padding: 12px; background: rgba(255, 179, 0, 0.15); border: 1px solid #FFB300; border-radius: 12px; color: #FFB300; font-size: 0.9rem; text-align: center; font-weight: 500;",
+          "content": "::RideP2P.Language[::Language][credit_restricted_alert_msg]",
+          "invisible": "::(!::RideP2P.UIState.creditRestricted)"
+        },
+        {
+          "id": "publish_request_btn",
+          "component": "v-btn",
+          "class": "bg-primary text-white",
+          "style": "width: 90%; margin: 0px 5% 16px; height: 48px; border-radius: 12px; font-size: 1.1rem; font-weight: bold;",
+          "content": "::RideP2P.Language[::Language][ride_request_confirm_publish]",
+          "disabled": "::RideRequest.publishBtnDisabled",
+          "invisible": "::RideP2P.User.is_guest"
+        },
+        {
+          "id": "cancel_radar_btn",
+          "component": "v-btn",
+          "style": "width: 90%; margin: 0px 5% 16px; height: 48px; border-radius: 12px; font-size: 1.1rem; font-weight: bold; background: rgba(255,255,255,0.1);",
+          "content": "::(::RideP2P.User.is_guest == 1 ? '::RideP2P.Language[::Language][end_experience]' : '::RideP2P.Language[::Language][cancel]')"
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/ride-request_handleClick.js"
+    }
+  ]
+}

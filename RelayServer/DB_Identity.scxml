@@ -1,0 +1,843 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="RelayServer_DB_Identity" initial="WaitCall">
+    <state id="WaitCall" initial="Idle">
+        <onentry>
+            <script>Bio.Chromosome.AddProto({"filename":"../lib/Relay/Relay.proto"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"../lib/Timer/Timer.proto"})</script>
+            <script>Bio.Cell.NewRNA({"name":"Timer"})</script>
+            <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+            <if cond="'::RelayServer.credit_queue' == ''">
+                <assign location="RelayServer.credit_queue" expr="[]"/>
+            </if>
+            <!-- Per-connection abuse counters (shared with the service subtree) -->
+            <assign location="Relay.recover_try_count" expr="0"/>
+            <assign location="Relay.recover_fail_count" expr="0"/>
+            <assign location="Relay.backup_req_count" expr="0"/>
+        </onentry>
+
+        <state id="Idle">
+            <transition type="external" event="Relay.C2S.UpdateCredit" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != ''" target="Processing">
+                <assign location="RelayServer.credit_update.*"/>
+                <assign location="RelayServer.credit_update.*" expr="::Relay.C2S.UpdateCredit.*"/>
+                <send event="RelayServer.CreditProcessStart"/>
+            </transition>
+            <transition type="internal" event="Relay.C2S.UpdateCredit">
+                <log label="SECURITY" expr="[UpdateCredit] rejected unauthenticated session peer=::Relay.C2S.UpdateCredit.peer_id"/>
+            </transition>
+        </state>
+
+        <state id="Processing">
+            <transition type="internal" event="Relay.C2S.UpdateCredit" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != ''">
+                <assign location="RelayServer.credit_queue[][*]" expr="::Relay.C2S.UpdateCredit.*"/>
+                <log label="INFO" expr="[UpdateCredit] queued peer=::Relay.C2S.UpdateCredit.peer_id request=::Relay.C2S.UpdateCredit.request_id queue_len=::RelayServer.credit_queue[].length"/>
+            </transition>
+            <transition type="internal" event="Relay.C2S.UpdateCredit">
+                <log label="SECURITY" expr="[UpdateCredit] rejected unauthenticated session peer=::Relay.C2S.UpdateCredit.peer_id"/>
+            </transition>
+            <transition type="external" event="RelayServer.CreditGoIdle" target="Idle"/>
+            <transition type="internal" event="RelayServer.CreditProcessStart">
+                <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+                <script>Timer.Now({"id":"creditNow","target_model_name":"Temp.credit_now"})</script>
+                <assign location="Temp.credit_now_us" expr="::Temp.credit_now[epoch]"/>
+                <assign location="Temp.cu_delta" expr="::RelayServer.credit_update.delta"/>
+                <assign location="Temp.cu_milestone" expr="0"/>
+                <assign location="Temp.cu_aborted" expr="false"/>
+                <assign location="Temp.cu_kind" expr=""/>
+                <assign location="Temp.cu_apply_phase" expr=""/>
+                <if cond="'::RelayServer.credit_update.request_id' == ''">
+                    <log label="WARN" expr="[UpdateCredit] rejected legacy absolute-only update peer=::RelayServer.credit_update.peer_id"/>
+                    <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                        <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                        <assign location="Temp.credit_queue_rest" expr="[]"/>
+                        <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                            <if cond="::Temp.cqi &gt; 0">
+                                <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                            </if>
+                        </foreach>
+                        <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                        <send event="RelayServer.CreditProcessStart"/>
+                    <else/>
+                        <send event="RelayServer.CreditGoIdle"/>
+                    </if>
+                <elseif cond="::Temp.cu_delta == 0"/>
+                    <log label="INFO" expr="[UpdateCredit] zero delta skipped peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+                    <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                        <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                        <assign location="Temp.credit_queue_rest" expr="[]"/>
+                        <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                            <if cond="::Temp.cqi &gt; 0">
+                                <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                            </if>
+                        </foreach>
+                        <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                        <send event="RelayServer.CreditProcessStart"/>
+                    <else/>
+                        <send event="RelayServer.CreditGoIdle"/>
+                    </if>
+                <else/>
+                    <if cond="::Temp.cu_delta &gt; ::RelayServer.Global.const[CREDIT_MAX_POSITIVE_DELTA]">
+                        <assign location="Temp.cu_delta" expr="::RelayServer.Global.const[CREDIT_MAX_POSITIVE_DELTA]"/>
+                    </if>
+                    <if cond="::Temp.cu_delta &lt; ::RelayServer.Global.const[CREDIT_MAX_NEGATIVE_DELTA]">
+                        <assign location="Temp.cu_delta" expr="::RelayServer.Global.const[CREDIT_MAX_NEGATIVE_DELTA]"/>
+                    </if>
+                    <log label="INFO" expr="[UpdateCredit] now_us=::Temp.credit_now_us delta=::Temp.cu_delta peer=::RelayServer.credit_update.peer_id counterparty=::RelayServer.credit_update.counterparty_id request=::RelayServer.credit_update.request_id"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditEvent.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditEvent.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditEvent.request_id" expr="::RelayServer.credit_update.request_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditEvent"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditEvent"/>
+                        <param name="done_message" expr="Storage.GetCreditEvent.Done"/>
+                    </send>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.GetCreditEvent.Done">
+                <if cond="::RelayServer.db_result.SP_GetCreditEvent[].length ＞ 0">
+                    <log label="INFO" expr="[UpdateCredit] duplicate ignored peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+                    <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                        <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                        <assign location="Temp.credit_queue_rest" expr="[]"/>
+                        <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                            <if cond="::Temp.cqi &gt; 0">
+                                <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                            </if>
+                        </foreach>
+                        <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                        <send event="RelayServer.CreditProcessStart"/>
+                    <else/>
+                        <send event="RelayServer.CreditGoIdle"/>
+                    </if>
+                <elseif cond="::Temp.cu_delta &gt; 0"/>
+                    <if cond="'::RelayServer.credit_update.counterparty_id' == '' || '::RelayServer.credit_update.counterparty_id' == '::RelayServer.credit_update.peer_id' || '::RelayServer.credit_update.counterparty_sig' == ''">
+                        <log label="SECURITY" expr="[UpdateCredit] L1 reject peer=::RelayServer.credit_update.peer_id counterparty=::RelayServer.credit_update.counterparty_id request=::RelayServer.credit_update.request_id"/>
+                        <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                            <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                            <assign location="Temp.credit_queue_rest" expr="[]"/>
+                            <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                                <if cond="::Temp.cqi &gt; 0">
+                                    <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                                </if>
+                            </foreach>
+                            <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                            <send event="RelayServer.CreditProcessStart"/>
+                        <else/>
+                            <send event="RelayServer.CreditGoIdle"/>
+                        </if>
+                    <else/>
+                        <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.*"/>
+                        <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.peer_id" expr="::RelayServer.credit_update.counterparty_id"/>
+                        <send event="Storage.CallStoredProc">
+                            <param name="spName" expr="SP_GetPubkeyByPeerId"/>
+                            <param name="target" expr="RelayServer.db_result.SP_GetPubkeyByPeerId"/>
+                            <param name="done_message" expr="Storage.GetPubkey.Done"/>
+                        </send>
+                    </if>
+                <else/>
+                    <if cond="'::RelayServer.credit_update.peer_id' == '::Relay.MyPeerID'">
+                        <assign location="Temp.cu_kind" expr="'penalty'"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.*"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.counterparty_id" expr="::RelayServer.credit_update.counterparty_id"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.request_id" expr="::RelayServer.credit_update.request_id"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.delta" expr="::Temp.cu_delta"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.kind" expr="::Temp.cu_kind"/>
+                        <assign location="RelayServer.db_args.SP_InsertCreditEvent.credited_at" expr="::Temp.credit_now_us"/>
+                        <send event="Storage.CallStoredProc">
+                            <param name="spName" expr="SP_InsertCreditEvent"/>
+                            <param name="target" expr="RelayServer.db_result.SP_InsertCreditEvent"/>
+                            <param name="done_message" expr="Storage.InsertCreditEvent.Done"/>
+                            <param name="err_message" expr="Storage.InsertCreditEvent.Err"/>
+                        </send>
+                    <else/>
+                        <log label="SECURITY" expr="[UpdateCredit] penalty rejected: peer_id does not match session peer=::RelayServer.credit_update.peer_id session=::Relay.MyPeerID"/>
+                        <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                            <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                            <assign location="Temp.credit_queue_rest" expr="[]"/>
+                            <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                                <if cond="::Temp.cqi &gt; 0">
+                                    <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                                </if>
+                            </foreach>
+                            <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                            <send event="RelayServer.CreditProcessStart"/>
+                        <else/>
+                            <send event="RelayServer.CreditGoIdle"/>
+                        </if>
+                    </if>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.GetPubkey.Done">
+                <if cond="::RelayServer.db_result.SP_GetPubkeyByPeerId[].length == 0">
+                    <log label="SECURITY" expr="[UpdateCredit] counterparty pubkey not found peer=::RelayServer.credit_update.peer_id counterparty=::RelayServer.credit_update.counterparty_id"/>
+                    <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                        <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                        <assign location="Temp.credit_queue_rest" expr="[]"/>
+                        <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                            <if cond="::Temp.cqi &gt; 0">
+                                <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                            </if>
+                        </foreach>
+                        <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                        <send event="RelayServer.CreditProcessStart"/>
+                    <else/>
+                        <send event="RelayServer.CreditGoIdle"/>
+                    </if>
+                <else/>
+                    <assign location="Temp.cu_pubkey_b64" expr="::RelayServer.db_result.SP_GetPubkeyByPeerId[0][pubkey]"/>
+                    <assign location="Temp.cu_sign_msg" expr="credit:::RelayServer.credit_update.request_id::(':')::RelayServer.credit_update.peer_id"/>
+                    <assign location="Temp.cu_sig_b64" expr="::RelayServer.credit_update.counterparty_sig"/>
+                    <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cu_pubkey_b64","target":"Temp.cu_pubkey_raw"}]})</script>
+                    <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.cu_sig_b64","target":"Temp.cu_sig_raw"}]})</script>
+                    <script>Converter.Pull({"type":"ED25519","key_model":"Temp.cu_pubkey_raw","seed_model":"Temp.cu_sig_raw","model_list":[{"src":"Temp.cu_sign_msg","target":"Temp.cu_verify_ok"}]})</script>
+                    <if cond="'::Temp.cu_verify_ok' != '::Temp.cu_sign_msg'">
+                        <log label="SECURITY" expr="[UpdateCredit] receipt verify failed peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+                        <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                            <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                            <assign location="Temp.credit_queue_rest" expr="[]"/>
+                            <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                                <if cond="::Temp.cqi &gt; 0">
+                                    <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                                </if>
+                            </foreach>
+                            <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                            <send event="RelayServer.CreditProcessStart"/>
+                        <else/>
+                            <send event="RelayServer.CreditGoIdle"/>
+                        </if>
+                    <else/>
+                        <assign location="Temp.cu_since_us" expr="::(::Temp.credit_now_us - ::RelayServer.Global.const[CREDIT_PEER_COOLDOWN_WINDOW_MS] * 1000)"/>
+                        <assign location="RelayServer.db_args.SP_CountPeerBonus.*"/>
+                        <assign location="RelayServer.db_args.SP_CountPeerBonus.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                        <assign location="RelayServer.db_args.SP_CountPeerBonus.counterparty_id" expr="::RelayServer.credit_update.counterparty_id"/>
+                        <assign location="RelayServer.db_args.SP_CountPeerBonus.since_us" expr="::Temp.cu_since_us"/>
+                        <send event="Storage.CallStoredProc">
+                            <param name="spName" expr="SP_CountPeerBonus"/>
+                            <param name="target" expr="RelayServer.db_result.SP_CountPeerBonus"/>
+                            <param name="done_message" expr="Storage.CountPeerBonus.Done"/>
+                        </send>
+                    </if>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.CountPeerBonus.Done">
+                <assign location="Temp.cu_count" expr="::RelayServer.db_result.SP_CountPeerBonus[0][cnt]"/>
+                <if cond="::Temp.cu_count &gt;= ::RelayServer.Global.const[PEER_TRIP_BONUS_MAX_PER_PEER_24H]">
+                    <assign location="Temp.cu_kind" expr="'rejected'"/>
+                    <log label="WARN" expr="[UpdateCredit] peer cooldown reject peer=::RelayServer.credit_update.peer_id counterparty=::RelayServer.credit_update.counterparty_id count=::Temp.cu_count since_us=::Temp.cu_since_us now_us=::Temp.credit_now_us"/>
+                <else/>
+                    <assign location="Temp.cu_kind" expr="'bonus'"/>
+                </if>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.*"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.counterparty_id" expr="::RelayServer.credit_update.counterparty_id"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.request_id" expr="::RelayServer.credit_update.request_id"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.delta" expr="::Temp.cu_delta"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.kind" expr="::Temp.cu_kind"/>
+                <assign location="RelayServer.db_args.SP_InsertCreditEvent.credited_at" expr="::Temp.credit_now_us"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_InsertCreditEvent"/>
+                    <param name="target" expr="RelayServer.db_result.SP_InsertCreditEvent"/>
+                    <param name="done_message" expr="Storage.InsertCreditEvent.Done"/>
+                    <param name="err_message" expr="Storage.InsertCreditEvent.Err"/>
+                </send>
+            </transition>
+            <transition type="internal" event="Storage.InsertCreditEvent.Err">
+                <assign location="Temp.cu_aborted" expr="true"/>
+                <log label="WARN" expr="[UpdateCredit] insert credit event error peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+            </transition>
+            <transition type="internal" event="Storage.InsertCreditEvent.Done">
+                <if cond="::Temp.cu_aborted == true">
+                    <log label="WARN" expr="[UpdateCredit] aborted after insert error peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+                    <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                        <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                        <assign location="Temp.credit_queue_rest" expr="[]"/>
+                        <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                            <if cond="::Temp.cqi &gt; 0">
+                                <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                            </if>
+                        </foreach>
+                        <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                        <send event="RelayServer.CreditProcessStart"/>
+                    <else/>
+                        <send event="RelayServer.CreditGoIdle"/>
+                    </if>
+                <elseif cond="::Temp.cu_kind == 'rejected'"/>
+                    <log label="INFO" expr="[UpdateCredit] rejected delta not applied peer=::RelayServer.credit_update.peer_id request=::RelayServer.credit_update.request_id"/>
+                    <!-- Echo the authoritative score so a client that pre-applied the
+                         rejected delta locally is corrected immediately; the
+                         SyncCreditRead handler then dequeues the next update. -->
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCreditRead.Done"/>
+                    </send>
+                <else/>
+                    <assign location="Temp.cu_apply_delta" expr="::Temp.cu_delta"/>
+                    <assign location="Temp.cu_apply_phase" expr="'trip'"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.*"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.delta" expr="::Temp.cu_apply_delta"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_ApplyCreditDelta"/>
+                        <param name="target" expr="RelayServer.db_result.SP_ApplyCreditDelta"/>
+                        <param name="done_message" expr="Storage.ApplyCreditDelta.Done"/>
+                    </send>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.ApplyCreditDelta.Done">
+                <log label="INFO" expr="[UpdateCredit] credit applied peer=::RelayServer.credit_update.peer_id delta=::Temp.cu_apply_delta phase=::Temp.cu_apply_phase"/>
+                <if cond="::Temp.cu_apply_phase == 'milestone'">
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCreditRead.Done"/>
+                    </send>
+                <elseif cond="::Temp.cu_kind == 'bonus'"/>
+                    <assign location="RelayServer.db_args.SP_CountAllBonus.*"/>
+                    <assign location="RelayServer.db_args.SP_CountAllBonus.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_CountAllBonus"/>
+                        <param name="target" expr="RelayServer.db_result.SP_CountAllBonus"/>
+                        <param name="done_message" expr="Storage.CountAllBonus.Done"/>
+                    </send>
+                <else/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCreditRead.Done"/>
+                    </send>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.CountAllBonus.Done">
+                <assign location="Temp.cu_total_bonus" expr="::RelayServer.db_result.SP_CountAllBonus[0][cnt]"/>
+                <assign location="Temp.cu_milestone" expr="0"/>
+                <if cond="::Temp.cu_total_bonus &gt; 0">
+                    <assign location="Temp.cu_mod" expr="::(::Temp.cu_total_bonus % ::RelayServer.Global.const[CREDIT_MILESTONE_EVERY_TRIPS])"/>
+                    <if cond="::Temp.cu_mod == 0">
+                        <assign location="Temp.cu_milestone" expr="::RelayServer.Global.const[CREDIT_MILESTONE_BONUS]"/>
+                    </if>
+                </if>
+                <log label="INFO" expr="[UpdateCredit] bonus total=::Temp.cu_total_bonus milestone=::Temp.cu_milestone peer=::RelayServer.credit_update.peer_id"/>
+                <if cond="::Temp.cu_milestone &gt; 0">
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.*"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.counterparty_id" expr="::RelayServer.credit_update.counterparty_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.request_id" expr="::RelayServer.credit_update.request_id::(':M')"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.delta" expr="::Temp.cu_milestone"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.kind" expr="'milestone'"/>
+                    <assign location="RelayServer.db_args.SP_InsertCreditEvent.credited_at" expr="::Temp.credit_now_us"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_InsertCreditEvent"/>
+                        <param name="target" expr="RelayServer.db_result.SP_InsertCreditEvent"/>
+                        <param name="done_message" expr="Storage.MilestoneInsert.Done"/>
+                        <param name="err_message" expr="Storage.InsertCreditEvent.Err"/>
+                    </send>
+                <else/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCreditRead.Done"/>
+                    </send>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.MilestoneInsert.Done">
+                <if cond="::Temp.cu_aborted == true">
+                    <log label="WARN" expr="[UpdateCredit] milestone insert aborted peer=::RelayServer.credit_update.peer_id"/>
+                <else/>
+                    <assign location="Temp.cu_apply_delta" expr="::Temp.cu_milestone"/>
+                    <assign location="Temp.cu_apply_phase" expr="'milestone'"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.*"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.delta" expr="::Temp.cu_apply_delta"/>
+                    <assign location="RelayServer.db_args.SP_ApplyCreditDelta.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_ApplyCreditDelta"/>
+                        <param name="target" expr="RelayServer.db_result.SP_ApplyCreditDelta"/>
+                        <param name="done_message" expr="Storage.ApplyCreditDelta.Done"/>
+                    </send>
+                </if>
+                <if cond="::Temp.cu_aborted == true">
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::RelayServer.credit_update.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCreditRead.Done"/>
+                    </send>
+                </if>
+            </transition>
+            <transition type="internal" event="Storage.SyncCreditRead.Done">
+                <if cond="::RelayServer.db_result.SP_GetCreditScore[].length ＞ 0">
+                    <assign location="Relay.S2C.SyncCredit.credit_score" expr="::RelayServer.db_result.SP_GetCreditScore[0][credit_score]"/>
+                    <send event="Relay.S2C.SyncCredit"/>
+                <else/>
+                    <log label="WARNING" expr="[UpdateCredit] no voiceprint_registry row after apply peer=::RelayServer.credit_update.peer_id"/>
+                </if>
+                <if cond="::RelayServer.credit_queue[].length &gt; 0">
+                    <assign location="RelayServer.credit_update.*" expr="::RelayServer.credit_queue[0][*]"/>
+                    <assign location="Temp.credit_queue_rest" expr="[]"/>
+                    <foreach array="RelayServer.credit_queue" item="Temp.cq" index="Temp.cqi">
+                        <if cond="::Temp.cqi &gt; 0">
+                            <assign location="Temp.credit_queue_rest[][*]" expr="::Temp.cq[*]"/>
+                        </if>
+                    </foreach>
+                    <assign location="RelayServer.credit_queue" expr="::Temp.credit_queue_rest"/>
+                    <send event="RelayServer.CreditProcessStart"/>
+                <else/>
+                    <send event="RelayServer.CreditGoIdle"/>
+                </if>
+            </transition>
+        </state>
+
+        <!-- Intercept BackupIdentityReq from the network and save to DB -->
+        <transition type="external" event="Relay.C2S.BackupIdentityReq">
+            <log label="WaitCall" expr="Relay.C2S.BackupIdentityReq"/>
+            <assign location="Relay.backup_req_count" expr="::Relay.backup_req_count + 1"/>
+            <if cond="::Relay.AuthVerified != true || '::Relay.MyPeerID' == ''">
+                <log label="SECURITY" expr="[BackupIdentity] rejected unauthenticated session peer=::Relay.C2S.BackupIdentityReq.peer_id"/>
+                <send event="Relay.S2C.BackupIdentityRes">
+                    <param name="success" expr="false"/>
+                    <param name="error_msg" expr="Unauthenticated session"/>
+                </send>
+            <elseif cond="::Relay.backup_req_count &gt; 2"/>
+                <log label="SECURITY" expr="[BackupIdentity] request limit exceeded count=::Relay.backup_req_count peer=::Relay.MyPeerID"/>
+                <send event="Relay.ForceCloseSession"/>
+            <elseif cond="'::Relay.C2S.BackupIdentityReq.voiceprint_hash' != '' &amp;&amp; '::Relay.C2S.BackupIdentityReq.pubkey' != '' &amp;&amp; '::Relay.C2S.BackupIdentityReq.peer_id' != ''"/>
+                <!-- Stash the request first: the LSH lookup/migrate round-trips would
+                     otherwise overwrite the SP_BackupIdentity staging area. -->
+                <assign location="RelayServer.backup_pending.*"/>
+                <assign location="RelayServer.backup_pending.*" expr="::Relay.C2S.BackupIdentityReq.*"/>
+                <if cond="'::RelayServer.Private.const' != '' &amp;&amp; ::RelayServer.Private.const[allow_duplicate_registration] == true">
+                    <!-- Option 2 (dev): duplicate registration allowed, skip LSH lookup. -->
+                    <assign location="RelayServer.db_args.SP_BackupIdentity.*"/>
+                    <assign location="RelayServer.db_args.SP_BackupIdentity.*" expr="::RelayServer.backup_pending.*"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_BackupIdentity"/>
+                        <param name="target" expr="RelayServer.db_result.SP_BackupIdentity"/>
+                        <param name="done_message" expr="Storage.BackupIdentity.Done"/>
+                    </send>
+                <else/>
+                    <assign location="Temp.backup_lsh_pct" expr="::RelayServer.Global.const[VOICEPRINT_LSH_MATCH_PERCENT]"/>
+                    <if cond="'::Temp.backup_lsh_pct' == '' || ::Temp.backup_lsh_pct &lt;= 0">
+                        <assign location="Temp.backup_lsh_pct" expr="60"/>
+                    </if>
+                    <assign location="RelayServer.db_args.SP_FindVoiceprintByLSH.*"/>
+                    <assign location="RelayServer.db_args.SP_FindVoiceprintByLSH.voiceprint_hash" expr="::RelayServer.backup_pending.voiceprint_hash"/>
+                    <assign location="RelayServer.db_args.SP_FindVoiceprintByLSH.match_percent" expr="::Temp.backup_lsh_pct"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_FindVoiceprintByLSH"/>
+                        <param name="target" expr="RelayServer.db_result.SP_FindVoiceprintByLSH"/>
+                        <param name="done_message" expr="Storage.BackupLshLookup.Done"/>
+                    </send>
+                </if>
+            <else/>
+                <log label="WARN" expr="Rejecting BackupIdentityReq with missing required fields: peer_id=::Relay.C2S.BackupIdentityReq.peer_id"/>
+                <send event="Relay.S2C.BackupIdentityRes">
+                    <param name="success" expr="false"/>
+                    <param name="error_msg" expr="Missing required identity fields"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="external" event="Storage.BackupIdentity.Done">
+            <send event="Relay.S2C.BackupIdentityRes">
+                <param name="success" expr="true"/>
+            </send>
+            <log label="INFO" expr="Sent BackupIdentityRes to client"/>
+        </transition>
+
+        <!-- LSH lookup hit: migrate the matched registry row in place (credit preserved). -->
+        <transition type="internal" event="Storage.BackupLshLookup.Done">
+            <if cond="::RelayServer.db_result.SP_FindVoiceprintByLSH[].length ＞ 0">
+                <assign location="Temp.lsh_old_hash" expr="::RelayServer.db_result.SP_FindVoiceprintByLSH[0][voiceprint_hash]"/>
+                <assign location="Temp.lsh_old_peer" expr="::RelayServer.db_result.SP_FindVoiceprintByLSH[0][peer_id]"/>
+                <assign location="Temp.lsh_matched_bands" expr="::RelayServer.db_result.SP_FindVoiceprintByLSH[0][matched_bands]"/>
+                <assign location="Temp.lsh_credit" expr="::RelayServer.db_result.SP_FindVoiceprintByLSH[0][credit_score]"/>
+                <log label="INFO" expr="[BackupIdentity] LSH match bands=::Temp.lsh_matched_bands old_peer=::Temp.lsh_old_peer new_peer=::RelayServer.backup_pending.peer_id inherited_credit=::Temp.lsh_credit"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.*"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.new_voiceprint_hash" expr="::RelayServer.backup_pending.voiceprint_hash"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.pubkey" expr="::RelayServer.backup_pending.pubkey"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.device_fingerprint" expr="::RelayServer.backup_pending.device_fingerprint"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.peer_id" expr="::RelayServer.backup_pending.peer_id"/>
+                <assign location="RelayServer.db_args.SP_MigrateIdentityByLSH.old_voiceprint_hash" expr="::Temp.lsh_old_hash"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_MigrateIdentityByLSH"/>
+                    <param name="target" expr="RelayServer.db_result.SP_MigrateIdentityByLSH"/>
+                    <param name="done_message" expr="Storage.BackupLshMigrate.Done"/>
+                </send>
+            <else/>
+                <assign location="RelayServer.db_args.SP_BackupIdentity.*"/>
+                <assign location="RelayServer.db_args.SP_BackupIdentity.*" expr="::RelayServer.backup_pending.*"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_BackupIdentity"/>
+                    <param name="target" expr="RelayServer.db_result.SP_BackupIdentity"/>
+                    <param name="done_message" expr="Storage.BackupIdentity.Done"/>
+                </send>
+            </if>
+        </transition>
+
+        <!-- Migration done: audit + kick the old device when the peer changed, then reply success. -->
+        <transition type="internal" event="Storage.BackupLshMigrate.Done">
+            <if cond="'::Temp.lsh_old_peer' != '' &amp;&amp; '::Temp.lsh_old_peer' != '::RelayServer.backup_pending.peer_id'">
+                <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+                <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::RelayServer.backup_pending.peer_id"/>
+                <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'RECOVERY_LSH_INHERIT'"/>
+                <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::RelayServer.backup_pending.device_fingerprint"/>
+                <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="old_peer=::Temp.lsh_old_peer"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_InsertSessionAudit"/>
+                    <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+                    <param name="done_message" expr="Storage.InsertAudit.Done"/>
+                </send>
+                <assign location="Relay.KickPeerById.peer_id" expr="::Temp.lsh_old_peer"/>
+                <assign location="Relay.KickPeerById.reason" expr="DEVICE_REBOUND"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.KickPeerById", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.KickPeerById'"/>
+                <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+                <send event="Bio.Cell.ForwardEvent"/>
+                <log label="INFO" expr="[BackupIdentity] LSH inherit kicked old peer=::Temp.lsh_old_peer new_peer=::RelayServer.backup_pending.peer_id"/>
+            </if>
+            <send event="Relay.S2C.BackupIdentityRes">
+                <param name="success" expr="true"/>
+            </send>
+            <log label="INFO" expr="Sent BackupIdentityRes to client"/>
+        </transition>
+
+        <!-- Intercept RecoverIdentityReq from the network and load from DB -->
+        <transition type="external" event="Relay.C2S.RecoverIdentityReq">
+            <log label="WaitCall" expr="Relay.C2S.RecoverIdentityReq"/>
+            <assign location="Relay.recover_try_count" expr="::Relay.recover_try_count + 1"/>
+            <if cond="'::Relay.C2S.RecoverIdentityReq.voiceprint_hash' == '' || ::Relay.recover_try_count &gt; 5 || ::Relay.recover_fail_count &gt;= 3">
+                <log label="SECURITY" expr="[RecoverIdentity] rejected try=::Relay.recover_try_count fail=::Relay.recover_fail_count hash=::Relay.C2S.RecoverIdentityReq.voiceprint_hash"/>
+                <send event="Relay.S2C.RecoverIdentityRes">
+                    <param name="pubkey" expr=""/>
+                </send>
+                <send event="Relay.ForceCloseSession"/>
+            <elseif cond="'::RelayServer.Private.const'≠'' &amp;&amp; ::RelayServer.Private.const[allow_duplicate_registration] == true"/>
+                <log label="INFO" expr="Duplicate registration allowed; skipping collision check."/>
+                <send event="Relay.S2C.RecoverIdentityRes">
+                    <param name="pubkey" expr=""/>
+                </send>
+            <else/>
+                <assign location="RelayServer.db_args.SP_RecoverIdentity.*"/>
+                <assign location="Temp.recover_lsh_pct" expr="::RelayServer.Global.const[VOICEPRINT_LSH_MATCH_PERCENT]"/>
+                <if cond="'::Temp.recover_lsh_pct' == '' || ::Temp.recover_lsh_pct &lt;= 0">
+                    <assign location="Temp.recover_lsh_pct" expr="60"/>
+                </if>
+                <assign location="RelayServer.db_args.SP_RecoverIdentity.voiceprint_hash" expr="::Relay.C2S.RecoverIdentityReq.voiceprint_hash"/>
+                <assign location="RelayServer.db_args.SP_RecoverIdentity.match_percent" expr="::Temp.recover_lsh_pct"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_RecoverIdentity"/>
+                    <param name="target" expr="RelayServer.db_result.SP_RecoverIdentity"/>
+                    <param name="done_message" expr="Storage.RecoverVoiceprint.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="external" event="Storage.RecoverVoiceprint.Done">
+            <if cond="::RelayServer.db_result.SP_RecoverIdentity[].length ＞ 0 &amp;&amp; '::RelayServer.db_result.SP_RecoverIdentity[0][pubkey]' != ''">
+                <!-- Voiceprint hit: a new device_id rebinds the account to this device -->
+                <if cond="'::Relay.C2S.RecoverIdentityReq.device_id' != '' &amp;&amp; '::RelayServer.db_result.SP_RecoverIdentity[0][peer_id]' != ''">
+                    <assign location="RelayServer.db_args.SP_RebindDeviceByPeerId.*"/>
+                    <assign location="RelayServer.db_args.SP_RebindDeviceByPeerId.device_id" expr="::Relay.C2S.RecoverIdentityReq.device_id"/>
+                    <assign location="RelayServer.db_args.SP_RebindDeviceByPeerId.peer_id" expr="::RelayServer.db_result.SP_RecoverIdentity[0][peer_id]"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_RebindDeviceByPeerId"/>
+                        <param name="target" expr="RelayServer.db_result.SP_RebindDeviceByPeerId"/>
+                        <param name="done_message" expr="Storage.RebindDevice.Done"/>
+                    </send>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::RelayServer.db_result.SP_RecoverIdentity[0][peer_id]"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'RECOVERY_DEVICE_REBIND'"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::Relay.C2S.RecoverIdentityReq.device_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="RECOVERY_DEVICE_REBIND"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_InsertSessionAudit"/>
+                        <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+                        <param name="done_message" expr="Storage.InsertAudit.Done"/>
+                    </send>
+                    <!-- Force-disconnect the old device session via the Stem Cell -->
+                    <assign location="Relay.KickPeerById.peer_id" expr="::RelayServer.db_result.SP_RecoverIdentity[0][peer_id]"/>
+                    <assign location="Relay.KickPeerById.reason" expr="DEVICE_REBOUND"/>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.KickPeerById", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                    <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.KickPeerById'"/>
+                    <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Bio.Cell.Stem.uuid"/>
+                    <send event="Bio.Cell.ForwardEvent"/>
+                    <log label="INFO" expr="[Recovery] device rebound peer=::RelayServer.db_result.SP_RecoverIdentity[0][peer_id] new_device=::Relay.C2S.RecoverIdentityReq.device_id"/>
+                </if>
+                <send event="Relay.S2C.RecoverIdentityRes">
+                    <param name="pubkey" expr="::RelayServer.db_result.SP_RecoverIdentity[0][pubkey]"/>
+                </send>
+                <log label="INFO" expr="Sent RecoverIdentityRes to client"/>
+            <else/>
+                <log label="WARNING" expr="RecoverIdentityReq failed: Hash not found."/>
+                <assign location="Relay.recover_fail_count" expr="::Relay.recover_fail_count + 1"/>
+                <send event="Relay.S2C.RecoverIdentityRes">
+                    <param name="pubkey" expr=""/>
+                </send>
+                <if cond="::Relay.recover_fail_count &gt;= 3">
+                    <log label="SECURITY" expr="[RecoverIdentity] failure limit reached fail=::Relay.recover_fail_count"/>
+                    <send event="Relay.ForceCloseSession"/>
+                </if>
+            </if>
+        </transition>
+        <transition type="external" event="Storage.RebindDevice.Done">
+            <log label="INFO" expr="[Recovery] device_fingerprint updated peer=::RelayServer.db_args.SP_RebindDeviceByPeerId.peer_id"/>
+        </transition>
+        <transition type="external" event="Storage.InsertAudit.Done">
+            <log label="INFO" expr="[Recovery] audit written action=::RelayServer.db_args.SP_InsertSessionAudit.action peer=::RelayServer.db_args.SP_InsertSessionAudit.peer_id"/>
+        </transition>
+
+        <!-- SyncCredit: handled locally on this session cell's SQLite connection
+             (SP_GetCreditScore is registered during session cell initialization
+             in RelayServer_main.scxml). No forwarding to server cell needed. -->
+        <!-- This cell shares the per-connection subtree model with the service
+             child (service -> RelayServer_main -> DB_Identity), so the
+             AuthVerified/MyPeerID written by the service during the handshake
+             are visible here directly; the score lookup is locked to MyPeerID -->
+        <transition type="external" event="Relay.C2S.SyncCredit">
+            <if cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != ''">
+                <assign location="RelayServer.db_args.SP_GetCreditScore.*"/>
+                <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::Relay.MyPeerID"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_GetCreditScore"/>
+                    <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                    <param name="done_message" expr="Storage.SyncCredit.Done"/>
+                </send>
+            <else/>
+                <log label="SECURITY" expr="[SyncCredit] rejected unauthenticated session peer=::Relay.C2S.SyncCredit.peer_id"/>
+            </if>
+        </transition>
+        <transition type="external" event="Storage.SyncCredit.Done">
+            <if cond="::RelayServer.db_result.SP_GetCreditScore[].length ＞ 0">
+                <!-- Second Chance Protocol: a peer stuck in the restricted band
+                     (10 <= credit < 20) for a full cooldown with no activity is
+                     restored to 20.0 exactly once (enforced Relay-side). -->
+                <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+                <script>Timer.Now({"id":"secondChanceNow","target_model_name":"Temp.sc_now"})</script>
+                <assign location="Temp.sc_now_us" expr="::Temp.sc_now[epoch]"/>
+                <assign location="Temp.sc_now_sec" expr="::(::Temp.sc_now_us / 1000000)"/>
+                <assign location="Temp.sc_peer_id" expr="::RelayServer.db_args.SP_GetCreditScore.peer_id"/>
+                <assign location="Temp.sc_old_score" expr="::RelayServer.db_result.SP_GetCreditScore[0][credit_score]"/>
+                <assign location="Temp.sc_last_updated" expr="::RelayServer.db_result.SP_GetCreditScore[0][last_updated]"/>
+                <assign location="Temp.sc_used" expr="::RelayServer.db_result.SP_GetCreditScore[0][second_chance_used]"/>
+                <assign location="Temp.sc_idle_sec" expr="::(::Temp.sc_now_sec - ::Temp.sc_last_updated)"/>
+                <if cond="::Temp.sc_old_score &gt;= 10 &amp;&amp; ::Temp.sc_old_score &lt; 20 &amp;&amp; ::Temp.sc_used == 0 &amp;&amp; ::Temp.sc_last_updated &gt; 0 &amp;&amp; ::Temp.sc_idle_sec &gt;= ::RelayServer.Global.const[SECOND_CHANCE_COOLDOWN_SEC]">
+                    <log label="INFO" expr="[SecondChance] restoring peer=::Temp.sc_peer_id old=::Temp.sc_old_score idle_sec=::Temp.sc_idle_sec"/>
+                    <assign location="RelayServer.db_args.SP_ApplySecondChance.*"/>
+                    <assign location="RelayServer.db_args.SP_ApplySecondChance.now_sec" expr="::Temp.sc_now_sec"/>
+                    <assign location="RelayServer.db_args.SP_ApplySecondChance.peer_id" expr="::Temp.sc_peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_ApplySecondChance"/>
+                        <param name="target" expr="RelayServer.db_result.SP_ApplySecondChance"/>
+                        <param name="done_message" expr="Storage.SecondChanceApplied.Done"/>
+                    </send>
+                <else/>
+                    <assign location="Relay.S2C.SyncCredit.credit_score" expr="::Temp.sc_old_score"/>
+                    <send event="Relay.S2C.SyncCredit"/>
+                </if>
+            <else/>
+                <log label="WARNING" expr="[SyncCredit] no voiceprint_registry row, relay sync incomplete; peer_id=::RelayServer.db_args.SP_GetCreditScore.peer_id"/>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.SecondChanceApplied.Done">
+            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="15"/>
+            <assign location="Temp.sc_delta" expr="::(20.0 - ::Temp.sc_old_score)"/>
+            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.*"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.peer_id" expr="::Temp.sc_peer_id"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.counterparty_id" expr="system"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.request_id" expr="second_chance"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.delta" expr="::Temp.sc_delta"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.kind" expr="'second_chance'"/>
+            <assign location="RelayServer.db_args.SP_InsertCreditEvent.credited_at" expr="::Temp.sc_now_us"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_InsertCreditEvent"/>
+                <param name="target" expr="RelayServer.db_result.SP_InsertCreditEvent"/>
+                <param name="done_message" expr="Storage.SecondChanceInsert.Done"/>
+            </send>
+        </transition>
+        <transition type="internal" event="Storage.SecondChanceInsert.Done">
+            <log label="INFO" expr="[SecondChance] restored peer=::Temp.sc_peer_id to 20.0"/>
+            <assign location="Relay.S2C.SyncCredit.credit_score" expr="20.0"/>
+            <send event="Relay.S2C.SyncCredit"/>
+        </transition>
+
+        <!-- H2 penalty receipts: Relay only verifies the issuer signature and
+             stores/forwards receipts; it never arbitrates whether they are true. -->
+        <transition type="internal" event="Relay.C2S.PenaltyReceiptSubmit" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != ''">
+            <assign location="RelayServer.penalty_submit.*"/>
+            <assign location="RelayServer.penalty_submit.*" expr="::Relay.C2S.PenaltyReceiptSubmit.*"/>
+            <assign location="RelayServer.penalty_submit.issuer_peer_id" expr="::Relay.MyPeerID"/>
+            <if cond="'::RelayServer.penalty_submit.subject_peer_id' == '' || '::RelayServer.penalty_submit.subject_peer_id' == '::RelayServer.penalty_submit.issuer_peer_id' || '::RelayServer.penalty_submit.request_id' == '' || '::RelayServer.penalty_submit.signature' == ''">
+                <log label="SECURITY" expr="[PenaltyReceipt] rejected malformed submit subject=::RelayServer.penalty_submit.subject_peer_id request=::RelayServer.penalty_submit.request_id"/>
+            <else/>
+                <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.*"/>
+                <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.peer_id" expr="::RelayServer.penalty_submit.issuer_peer_id"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_GetPubkeyByPeerId"/>
+                    <param name="target" expr="RelayServer.db_result.SP_GetPubkeyByPeerId"/>
+                    <param name="done_message" expr="Storage.PenaltyPubkey.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="internal" event="Relay.C2S.PenaltyReceiptSubmit">
+            <log label="SECURITY" expr="[PenaltyReceipt] rejected unauthenticated submit"/>
+        </transition>
+        <transition type="internal" event="Storage.PenaltyPubkey.Done">
+            <if cond="::RelayServer.db_result.SP_GetPubkeyByPeerId[].length == 0">
+                <log label="SECURITY" expr="[PenaltyReceipt] issuer pubkey not found issuer=::RelayServer.penalty_submit.issuer_peer_id"/>
+            <else/>
+                <assign location="Temp.pen_pubkey_b64" expr="::RelayServer.db_result.SP_GetPubkeyByPeerId[0][pubkey]"/>
+                <assign location="Temp.pen_sign_msg" expr="PenaltyReceipt|::RelayServer.penalty_submit.subject_peer_id|::RelayServer.penalty_submit.request_id|::RelayServer.penalty_submit.reason|::RelayServer.penalty_submit.occurred_at_ms|::RelayServer.penalty_submit.evidence_hash"/>
+                <assign location="Temp.pen_sig_b64" expr="::RelayServer.penalty_submit.signature"/>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.pen_pubkey_b64","target":"Temp.pen_pubkey_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.pen_sig_b64","target":"Temp.pen_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.pen_pubkey_raw","seed_model":"Temp.pen_sig_raw","model_list":[{"src":"Temp.pen_sign_msg","target":"Temp.pen_verify_ok"}]})</script>
+                <if cond="'::Temp.pen_verify_ok' != '::Temp.pen_sign_msg'">
+                    <log label="SECURITY" expr="[PenaltyReceipt] signature verify failed issuer=::RelayServer.penalty_submit.issuer_peer_id request=::RelayServer.penalty_submit.request_id"/>
+                <else/>
+                    <assign location="RelayServer.db_args.SP_GetPenaltyReceipt.*"/>
+                    <assign location="RelayServer.db_args.SP_GetPenaltyReceipt.issuer_peer_id" expr="::RelayServer.penalty_submit.issuer_peer_id"/>
+                    <assign location="RelayServer.db_args.SP_GetPenaltyReceipt.request_id" expr="::RelayServer.penalty_submit.request_id"/>
+                    <assign location="RelayServer.db_args.SP_GetPenaltyReceipt.reason" expr="::RelayServer.penalty_submit.reason"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetPenaltyReceipt"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetPenaltyReceipt"/>
+                        <param name="done_message" expr="Storage.PenaltyGet.Done"/>
+                    </send>
+                </if>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.PenaltyGet.Done">
+            <if cond="::RelayServer.db_result.SP_GetPenaltyReceipt[].length &gt; 0">
+                <log label="INFO" expr="[PenaltyReceipt] duplicate ignored issuer=::RelayServer.penalty_submit.issuer_peer_id request=::RelayServer.penalty_submit.request_id"/>
+            <else/>
+                <script>Timer.Now({"id":"penNow","target_model_name":"Temp.pen_now"})</script>
+                <assign location="Temp.pen_now_sec" expr="::(::Temp.pen_now[epoch] / 1000000)"/>
+                <assign location="Temp.pen_since_sec" expr="::(::Temp.pen_now_sec - 86400)"/>
+                <assign location="RelayServer.db_args.SP_CountPenaltyByIssuer.*"/>
+                <assign location="RelayServer.db_args.SP_CountPenaltyByIssuer.issuer_peer_id" expr="::RelayServer.penalty_submit.issuer_peer_id"/>
+                <assign location="RelayServer.db_args.SP_CountPenaltyByIssuer.since_sec" expr="::Temp.pen_since_sec"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_CountPenaltyByIssuer"/>
+                    <param name="target" expr="RelayServer.db_result.SP_CountPenaltyByIssuer"/>
+                    <param name="done_message" expr="Storage.PenaltyCount.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.PenaltyCount.Done">
+            <if cond="::RelayServer.db_result.SP_CountPenaltyByIssuer[0][cnt] &gt;= ::RelayServer.Global.const[PENALTY_RECEIPT_DAILY_LIMIT]">
+                <log label="SECURITY" expr="[PenaltyReceipt] daily limit reached issuer=::RelayServer.penalty_submit.issuer_peer_id cnt=::RelayServer.db_result.SP_CountPenaltyByIssuer[0][cnt]"/>
+            <else/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.*"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.issuer_peer_id" expr="::RelayServer.penalty_submit.issuer_peer_id"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.subject_peer_id" expr="::RelayServer.penalty_submit.subject_peer_id"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.request_id" expr="::RelayServer.penalty_submit.request_id"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.reason" expr="::RelayServer.penalty_submit.reason"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.evidence_hash" expr="::RelayServer.penalty_submit.evidence_hash"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.occurred_at_ms" expr="::RelayServer.penalty_submit.occurred_at_ms"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.signature" expr="::RelayServer.penalty_submit.signature"/>
+                <assign location="RelayServer.db_args.SP_InsertPenaltyReceipt.created_at" expr="::Temp.pen_now_sec"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_InsertPenaltyReceipt"/>
+                    <param name="target" expr="RelayServer.db_result.SP_InsertPenaltyReceipt"/>
+                    <param name="done_message" expr="Storage.PenaltyInsert.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.PenaltyInsert.Done">
+            <log label="INFO" expr="[PenaltyReceipt] stored issuer=::RelayServer.penalty_submit.issuer_peer_id subject=::RelayServer.penalty_submit.subject_peer_id request=::RelayServer.penalty_submit.request_id reason=::RelayServer.penalty_submit.reason"/>
+        </transition>
+
+        <!-- Batch query: iterate subjects one SP page at a time, then reply once. -->
+        <transition type="internal" event="Relay.C2S.PenaltyReceiptQuery" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != ''">
+            <assign location="RelayServer.penalty_query_subjects" expr="[]"/>
+            <assign location="RelayServer.penalty_results" expr="[]"/>
+            <assign location="RelayServer.penalty_query_idx" expr="0"/>
+            <if cond="::Relay.C2S.PenaltyReceiptQuery.subject_peer_ids[].length &gt; 0">
+                <assign location="RelayServer.penalty_query_subjects" expr="::Relay.C2S.PenaltyReceiptQuery.subject_peer_ids"/>
+            <elseif cond="'::Relay.C2S.PenaltyReceiptQuery.subject_peer_id' != ''"/>
+                <assign location="RelayServer.penalty_query_subjects[]" expr="::Relay.C2S.PenaltyReceiptQuery.subject_peer_id"/>
+            </if>
+            <send event="RelayServer.PenaltyQueryNext"/>
+        </transition>
+        <transition type="internal" event="RelayServer.PenaltyQueryNext">
+            <if cond="::RelayServer.penalty_query_idx &gt;= ::RelayServer.penalty_query_subjects[].length">
+                <assign location="Relay.S2C.PenaltyReceiptReply.receipts_json" expr="::(::RelayServer.penalty_results)"/>
+                <send event="Relay.S2C.PenaltyReceiptReply"/>
+            <else/>
+                <assign location="RelayServer.db_args.SP_LoadPenaltyReceipts.*"/>
+                <assign location="RelayServer.db_args.SP_LoadPenaltyReceipts.subject_peer_id" expr="::RelayServer.penalty_query_subjects[::RelayServer.penalty_query_idx]"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_LoadPenaltyReceipts"/>
+                    <param name="target" expr="RelayServer.db_result.SP_LoadPenaltyReceipts"/>
+                    <param name="done_message" expr="Storage.PenaltyQueryPage.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.PenaltyQueryPage.Done">
+            <foreach array="RelayServer.db_result.SP_LoadPenaltyReceipts" item="Temp.pqr" index="Temp.pqri">
+                <assign location="RelayServer.penalty_results[]" expr="::Temp.pqr"/>
+            </foreach>
+            <assign location="RelayServer.penalty_query_idx" expr="::(::RelayServer.penalty_query_idx + 1)"/>
+            <send event="RelayServer.PenaltyQueryNext"/>
+        </transition>
+
+        <!-- Rebuttal: subject proves the accuser signed a RideFinishRequest. -->
+        <transition type="internal" event="Relay.C2S.PenaltyReceiptRebuttal" cond="::Relay.AuthVerified == true &amp;&amp; '::Relay.MyPeerID' != '' &amp;&amp; '::Relay.MyPeerID' == '::Relay.C2S.PenaltyReceiptRebuttal.subject_peer_id'">
+            <assign location="RelayServer.penalty_rebuttal.*"/>
+            <assign location="RelayServer.penalty_rebuttal.*" expr="::Relay.C2S.PenaltyReceiptRebuttal.*"/>
+            <if cond="'::RelayServer.penalty_rebuttal.issuer_peer_id' == '' || '::RelayServer.penalty_rebuttal.issuer_peer_id' == '::RelayServer.penalty_rebuttal.subject_peer_id' || '::RelayServer.penalty_rebuttal.request_id' == '' || '::RelayServer.penalty_rebuttal.signature' == ''">
+                <log label="SECURITY" expr="[PenaltyRebuttal] rejected malformed rebuttal request=::RelayServer.penalty_rebuttal.request_id"/>
+            <else/>
+                <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.*"/>
+                <assign location="RelayServer.db_args.SP_GetPubkeyByPeerId.peer_id" expr="::RelayServer.penalty_rebuttal.issuer_peer_id"/>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_GetPubkeyByPeerId"/>
+                    <param name="target" expr="RelayServer.db_result.SP_GetPubkeyByPeerId"/>
+                    <param name="done_message" expr="Storage.RebuttalPubkey.Done"/>
+                </send>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.RebuttalPubkey.Done">
+            <if cond="::RelayServer.db_result.SP_GetPubkeyByPeerId[].length == 0">
+                <log label="SECURITY" expr="[PenaltyRebuttal] issuer pubkey not found issuer=::RelayServer.penalty_rebuttal.issuer_peer_id"/>
+            <else/>
+                <assign location="Temp.reb_lbs" expr="0"/>
+                <assign location="Temp.reb_qr" expr="0"/>
+                <assign location="Temp.reb_voice" expr="0"/>
+                <if cond="::RelayServer.penalty_rebuttal.lbs_verified == true"><assign location="Temp.reb_lbs" expr="1"/></if>
+                <if cond="::RelayServer.penalty_rebuttal.qr_verified == true"><assign location="Temp.reb_qr" expr="1"/></if>
+                <if cond="::RelayServer.penalty_rebuttal.voice_verified == true"><assign location="Temp.reb_voice" expr="1"/></if>
+                <assign location="Temp.reb_pubkey_b64" expr="::RelayServer.db_result.SP_GetPubkeyByPeerId[0][pubkey]"/>
+                <assign location="Temp.reb_sign_msg" expr="Ride.RideFinishRequest|::RelayServer.penalty_rebuttal.request_id|::Temp.reb_lbs|::Temp.reb_qr|::Temp.reb_voice"/>
+                <assign location="Temp.reb_sig_b64" expr="::RelayServer.penalty_rebuttal.signature"/>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.reb_pubkey_b64","target":"Temp.reb_pubkey_raw"}]})</script>
+                <script>Converter.Pull({"type":"BASE64","model_list":[{"src":"Temp.reb_sig_b64","target":"Temp.reb_sig_raw"}]})</script>
+                <script>Converter.Pull({"type":"ED25519","key_model":"Temp.reb_pubkey_raw","seed_model":"Temp.reb_sig_raw","model_list":[{"src":"Temp.reb_sign_msg","target":"Temp.reb_verify_ok"}]})</script>
+                <if cond="'::Temp.reb_verify_ok' != '::Temp.reb_sign_msg'">
+                    <log label="SECURITY" expr="[PenaltyRebuttal] finish signature verify failed request=::RelayServer.penalty_rebuttal.request_id"/>
+                <else/>
+                    <assign location="RelayServer.db_args.SP_InsertPenaltyRebuttal.*"/>
+                    <assign location="RelayServer.db_args.SP_InsertPenaltyRebuttal.request_id" expr="::RelayServer.penalty_rebuttal.request_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertPenaltyRebuttal.subject_peer_id" expr="::RelayServer.penalty_rebuttal.subject_peer_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertPenaltyRebuttal.issuer_peer_id" expr="::RelayServer.penalty_rebuttal.issuer_peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_InsertPenaltyRebuttal"/>
+                        <param name="target" expr="RelayServer.db_result.SP_InsertPenaltyRebuttal"/>
+                        <param name="done_message" expr="Storage.RebuttalInsert.Done"/>
+                    </send>
+                </if>
+            </if>
+        </transition>
+        <transition type="internal" event="Storage.RebuttalInsert.Done">
+            <log label="INFO" expr="[PenaltyRebuttal] stored subject=::RelayServer.penalty_rebuttal.subject_peer_id issuer=::RelayServer.penalty_rebuttal.issuer_peer_id request=::RelayServer.penalty_rebuttal.request_id"/>
+        </transition>
+    </state>
+</scxml>

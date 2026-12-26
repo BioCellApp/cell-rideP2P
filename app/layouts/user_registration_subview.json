@@ -1,0 +1,125 @@
+{
+  "layout": [
+    {
+      "id": "app_main_container",
+      "items": [
+        {
+          "id": "app_main_sheet",
+          "items": [
+            {
+              "id": "registration_container",
+              "items": [
+                {
+                  "id": "step_2_voice",
+                  "items": [
+                    {
+                      "id": "voice_section",
+                      "items": [
+                        {
+                          "id": "challenge_card",
+                          "items": [
+                            {
+                              "id": "challenge_code",
+                              "component": "div",
+                              "invisible": "::(::Register.challenge_visible==false)",
+                              "style": "font-size: 2.5rem; font-weight: 800; letter-spacing: 0.2em;",
+                              "content": "::Register.currentChallenge"
+                            },
+                            {
+                              "id": "challenge_ready",
+                              "component": "div",
+                              "invisible": "::(::Register.countdown_phase==false)",
+                              "style": "font-size: 2.5rem; font-weight: 800; letter-spacing: 0.2em; color: rgba(255,255,255,0.85);",
+                              "content": "::RideP2P.Language[::Language][register_voice_ready]"
+                            },
+                            {
+                              "id": "challenge_placeholder",
+                              "component": "div",
+                              "invisible": "::(::Register.challenge_visible==true || ::Register.countdown_phase==true)",
+                              "style": "font-size: 2.5rem; font-weight: 800; color: transparent;",
+                              "content": "——"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "voice_record_area",
+                          "component": "Section",
+                          "subcomponent": "div",
+                          "style": "position: relative; display: flex; align-items: center; justify-content: center; width: 120px; height: 120px;",
+                          "items": [
+                            {
+                              "id": "voice_record_btn",
+                              "component": "v-btn",
+                              "class": "btn-primary ::(::Register.is_recording ? 'recording-ripple' : '')",
+                              "color": "::(::Register.is_recording ? 'error' : 'primary')",
+                              "style": "width: 120px !important; height: 120px !important; min-height: 120px !important; border-radius: 50% !important; padding: 0 !important; line-height: 1 !important; white-space: nowrap !important;",
+                              "disabled": "::(::Register.voiceBtn_disabled==true || ::Register.is_recording==true || ::Register.processing_visible==true)",
+                              "content": "::Register.voiceBtn_text"
+                            },
+                            {
+                              "id": "countdown_text",
+                              "component": "div",
+                              "invisible": "::(::Register.countdown_visible==false)",
+                              "style": "position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.8rem; font-weight: 800; color: #ffffff; text-shadow: 0 1px 4px rgba(0,0,0,0.6); pointer-events: none; z-index: 2;",
+                              "content": "::Register.countdown"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "voice_status_text",
+                          "component": "div",
+                          "invisible": "::(::Register.recording_count>=3)",
+                          "style": "font-size: 1rem; color: rgba(255,255,255,0.75); font-weight: 500; text-align: center;",
+                          "content": "::Register.voice_status"
+                        },
+                        {
+                          "id": "voice_samples_hint",
+                          "component": "div",
+                          "invisible": "::(::Register.recording_count>=3 || ::Register.processing_visible==true)",
+                          "style": "font-size: 0.9rem; color: rgba(255,255,255,0.6); font-weight: 500; text-align: center;",
+                          "content": "::Register.samplesHint"
+                        },
+                        {
+                          "id": "voice_verification_error",
+                          "component": "div",
+                          "invisible": "::(::Register.verificationError_visible==false)",
+                          "style": "font-size: 1rem; color: #ff4d4f; font-weight: 500; text-align: center; margin-top: 12px;",
+                          "content": "::Register.verificationError"
+                        },
+                        {
+                          "id": "voice_actions",
+                          "component": "Section",
+                          "subcomponent": "div",
+                          "style": "display: flex; flex-direction: row; gap: 12px; justify-content: center; width: 100%;",
+                          "items": [
+                            {
+                              "id": "voice_cancel_btn",
+                              "component": "v-btn",
+                              "class": "btn-secondary",
+                              "style": "flex: 1; text-transform: none; background: transparent; box-shadow: none; opacity: 0.85;",
+                              "disabled": "::(::Register.is_recording==true)",
+                              "content": "::RideP2P.Language[::Language][common_cancel]"
+                            },
+                            {
+                              "id": "voice_rerecord_btn",
+                              "component": "v-btn",
+                              "class": "btn-primary",
+                              "style": "flex: 1; text-transform: none;",
+                              "invisible": "::(::Register.recording_count==0)",
+                              "disabled": "::(::Register.is_recording==true || ::Register.processing_visible==true)",
+                              "content": "::RideP2P.Language[::Language][register_voice_rerecord]"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

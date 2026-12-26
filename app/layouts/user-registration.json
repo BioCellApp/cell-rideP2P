@@ -1,0 +1,297 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "id": "registration_container",
+      "component": "Container",
+      "subcomponent": "div",
+      "class": "register-container glass-panel",
+      "style": "max-width: 480px; margin: 60px auto 24px; padding: 28px; min-height: 400px; display: flex; flex-direction: column;",
+      "items": [
+        {
+          "id": "step_1_profile",
+          "component": "Section",
+          "subcomponent": "div",
+          "class": "step-container",
+          "invisible": "::(::Register.step_1_visible==false)",
+          "style": "flex: 1; flex-direction: column;",
+          "items": [
+            {
+              "id": "profile_form",
+              "component": "Section",
+              "subcomponent": "div",
+              "class": "form-section",
+              "style": "display: flex; flex-direction: column;",
+              "items": [
+                {
+                  "id": "name_field",
+                  "component": "v-text-field",
+                  "label": "::RideP2P.Language[::Language][register_input_name]",
+                  "value": "::Register.name",
+                  "outlined": true,
+                  "color": "primary",
+                  "style": "margin-top: 20px;"
+                },
+                {
+                  "id": "name_error",
+                  "component": "div",
+                  "invisible": "::('::Register.nameError_visible' != 'true')",
+                  "style": "font-size: 0.85rem; color: #ff5252; margin-top: 2px; text-align: left;",
+                  "content": "::RideP2P.Language[::Language][register_input_name_error]"
+                },
+                {
+                  "id": "phone_field",
+                  "component": "v-text-field",
+                  "label": "::RideP2P.Language[::Language][register_input_phone]",
+                  "value": "::Register.phone",
+                  "outlined": true,
+                  "color": "primary",
+                  "style": "margin-top: 40px;"
+                },
+                {
+                  "id": "phone_error",
+                  "component": "div",
+                  "invisible": "::('::Register.phoneError_visible' != 'true')",
+                  "style": "font-size: 0.85rem; color: #ff5252; margin-top: 2px; text-align: left;",
+                  "content": "::RideP2P.Language[::Language][register_input_phone_error]"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "step1_buttons",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(::Register.step_1_visible==false)",
+          "style": "display: flex; flex-direction: row; gap: 12px; margin-top: 40px;",
+          "items": [
+            {
+              "id": "btn_cancel_step1",
+              "component": "v-btn",
+              "class": "btn-secondary",
+              "style": "flex: 1;",
+              "content": "::RideP2P.Language[::Language][cancel]"
+            },
+            {
+              "id": "btn_next_step1",
+              "component": "v-btn",
+              "class": "btn-primary",
+              "style": "flex: 1;",
+              "content": "::RideP2P.Language[::Language][common_next]"
+            }
+          ]
+        },
+        {
+          "id": "step_2_voice",
+          "component": "Section",
+          "subcomponent": "div",
+          "class": "step-container",
+          "invisible": "::(::Register.step_2_visible==false)",
+          "style": "flex: 1; flex-direction: column;",
+          "items": [
+            {
+              "id": "voice_section",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;",
+              "items": [
+                {
+                  "id": "voice_guide_text",
+                  "component": "div",
+                  "style": "font-size: 0.88rem; color: rgba(255,255,255,0.7); text-align: center; padding: 0 8px 8px; line-height: 1.6;",
+                  "content": "::RideP2P.Language[::Language][register_voice_guide]"
+                },
+                {
+                  "id": "challenge_card",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "invisible": "::(::Register.recording_count>=3)",
+                  "style": "text-align: center; padding: 24px; width: 100%;",
+                  "items": [
+                    {
+                      "id": "challenge_code",
+                      "component": "div",
+                      "invisible": "::(::Register.challenge_visible==false)",
+                      "style": "font-size: 2.5rem; font-weight: 800; letter-spacing: 0.2em;",
+                      "content": "::(::Register.challenge_visible==false?'':'::Register.currentChallenge')"
+                    },
+                    {
+                      "id": "challenge_ready",
+                      "component": "div",
+                      "invisible": "::(::Register.countdown_phase==false)",
+                      "style": "font-size: 2.5rem; font-weight: 800; letter-spacing: 0.2em; color: rgba(255,255,255,0.85);",
+                      "content": "::RideP2P.Language[::Language][register_voice_ready]"
+                    },
+                    {
+                      "id": "challenge_placeholder",
+                      "component": "div",
+                      "invisible": "::(::Register.challenge_visible==true || ::Register.countdown_phase==true)",
+                      "style": "font-size: 2.5rem; font-weight: 800; color: transparent;",
+                      "content": "——"
+                    }
+                  ]
+                },
+                {
+                  "id": "voice_progress_dots",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; flex-direction: row; gap: 14px; justify-content: center;",
+                  "items": [
+                    {
+                      "id": "voice_dot1",
+                      "component": "div",
+                      "style": "width: 16px; height: 16px; border-radius: 50%; background-color: ::Register.dot1_color;"
+                    },
+                    {
+                      "id": "voice_dot2",
+                      "component": "div",
+                      "style": "width: 16px; height: 16px; border-radius: 50%; background-color: ::Register.dot2_color;"
+                    },
+                    {
+                      "id": "voice_dot3",
+                      "component": "div",
+                      "style": "width: 16px; height: 16px; border-radius: 50%; background-color: ::Register.dot3_color;"
+                    }
+                  ]
+                },
+                {
+                  "id": "voice_record_area",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "position: relative; display: flex; align-items: center; justify-content: center; width: 120px; height: 120px;",
+                  "items": [
+                    {
+                      "id": "voice_record_btn",
+                      "component": "v-btn",
+                      "class": "btn-primary ::(::Register.is_recording ? 'recording-ripple' : '')",
+                      "color": "::(::Register.is_recording ? 'error' : 'primary')",
+                      "style": "width: 120px !important; height: 120px !important; min-height: 120px !important; border-radius: 50% !important; padding: 0 !important; line-height: 1 !important; white-space: nowrap !important;",
+                      "disabled": "::(::Register.voiceBtn_disabled==true || ::Register.is_recording==true || ::Register.processing_visible==true)",
+                      "content": "::Register.voiceBtn_text"
+                    },
+                    {
+                      "id": "countdown_text",
+                      "component": "div",
+                      "invisible": "::(::Register.countdown_visible==false)",
+                      "style": "position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.8rem; font-weight: 800; color: #ffffff; text-shadow: 0 1px 4px rgba(0,0,0,0.6); pointer-events: none; z-index: 2;",
+                      "content": "::Register.countdown"
+                    }
+                  ]
+                },
+                {
+                  "id": "voice_status_text",
+                  "component": "div",
+                  "invisible": "::(::Register.recording_count>=3)",
+                  "style": "font-size: 1rem; color: rgba(255,255,255,0.75); font-weight: 500; text-align: center;",
+                  "content": "::Register.voice_status"
+                },
+                {
+                  "id": "voice_samples_hint",
+                  "component": "div",
+                  "invisible": "::(::Register.recording_count>=3 || ::Register.processing_visible==true)",
+                  "style": "font-size: 0.9rem; color: rgba(255,255,255,0.6); font-weight: 500; text-align: center;",
+                  "content": "::Register.samplesHint"
+                },
+                {
+                  "id": "voice_verification_error",
+                  "component": "div",
+                  "invisible": "::(::Register.verificationError_visible==false)",
+                  "style": "font-size: 1rem; color: #ff4d4f; font-weight: 500; text-align: center; margin-top: 12px;",
+                  "content": "::Register.verificationError"
+                },
+                {
+                  "id": "voice_actions",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; flex-direction: row; gap: 12px; justify-content: center; width: 100%;",
+                  "items": [
+                    {
+                      "id": "voice_cancel_btn",
+                      "component": "v-btn",
+                      "class": "btn-secondary",
+                      "style": "flex: 1; text-transform: none; background: transparent; box-shadow: none; opacity: 0.85;",
+                      "disabled": "::(::Register.is_recording==true)",
+                      "content": "::RideP2P.Language[::Language][common_cancel]"
+                    },
+                    {
+                      "id": "voice_rerecord_btn",
+                      "component": "v-btn",
+                      "class": "btn-primary",
+                      "style": "flex: 1; text-transform: none;",
+                      "invisible": "::(::Register.recording_count==0)",
+                      "disabled": "::(::Register.is_recording==true || ::Register.processing_visible==true)",
+                      "content": "::RideP2P.Language[::Language][register_voice_rerecord]"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "step_3_complete",
+          "component": "Section",
+          "subcomponent": "div",
+          "class": "step-container",
+          "invisible": "::(::Register.step_3_visible==false)",
+          "style": "flex: 1; flex-direction: column; align-items: center; justify-content: center;",
+          "items": [
+            {
+              "id": "credit_card",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "width: 100%; text-align: center; padding: 24px; border-radius: 16px;",
+              "items": [
+                {
+                  "id": "success_title",
+                  "component": "div",
+                  "style": "font-size: 1.2rem; margin-bottom: 8px; color: #eee;",
+                  "content": "::RideP2P.Language[::Language][register_success_credit]"
+                },
+                {
+                  "id": "score_display",
+                  "component": "div",
+                  "style": "margin-top: 2rem; font-size: 3rem; font-weight: 900; color: #52c41a;",
+                  "content": "::Register.success_icon"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "step3_buttons",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(::Register.step_3_visible==false)",
+          "style": "display: flex; flex-direction: row; gap: 12px; margin-top: 40px; width: 100%;",
+          "items": [
+            {
+              "id": "btn_reverify",
+              "component": "v-btn",
+              "class": "btn-secondary",
+              "style": "flex: 1;",
+              "content": "::RideP2P.Language[::Language][register_reverify]"
+            },
+            {
+              "id": "submit_user_registration_button",
+              "component": "v-btn",
+              "class": "btn-primary",
+              "style": "flex: 1;",
+              "content": "::RideP2P.Language[::Language][submit]"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/user-registration_handleClick.js"
+    }
+  ]
+}

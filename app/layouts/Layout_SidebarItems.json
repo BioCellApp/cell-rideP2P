@@ -1,0 +1,59 @@
+[
+  {
+    "component": "v-list-item",
+    "id": "ride_request_button",
+    "prependIcon": "mdi-car",
+    "content": "::RideP2P.Language[::Language][ride_request_button]",
+    "invisible": "::('::RideP2P.User.role' == 'driver' ? 'true' : 'false')",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-list-item",
+    "id": "upgrade_to_driver_button",
+    "prependIcon": "mdi-steering",
+    "content": "::RideP2P.Language[::Language][driver_mode_button]",
+    "invisible": "::('::RideP2P.User.role' == 'driver' ? 'true' : 'false')",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-list-item",
+    "id": "downgrade_to_passenger_btn",
+    "prependIcon": "mdi-steering",
+    "content": "::RideP2P.Language[::Language][passenger_mode_button]",
+    "invisible": "::('::RideP2P.User.role' == 'passenger' ? 'true' : 'false')",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-list-item",
+    "id": "sidebar_passenger_settings",
+    "prependIcon": "mdi-cog",
+    "content": "::RideP2P.Language[::Language][passenger_settings_title]",
+    "invisible": "::('::RideP2P.User.role' == 'passenger' ? 'false' : 'true')",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-list-item",
+    "id": "sidebar_driver_settings",
+    "prependIcon": "mdi-cog",
+    "content": "::RideP2P.Language[::Language][driver_settings_title]",
+    "invisible": "::('::RideP2P.User.role' == 'driver' ? 'false' : 'true')",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-divider"
+  },
+  {
+    "component": "v-list-item",
+    "id": "order_history_button",
+    "prependIcon": "mdi-history",
+    "content": "::RideP2P.Language[::Language][sidebar_history]",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  },
+  {
+    "component": "v-list-item",
+    "id": "sidebar_about_button",
+    "prependIcon": "mdi-information-outline",
+    "content": "::RideP2P.Language[::Language][common_nav_about]",
+    "style": "margin-top: 12px; margin-bottom: 12px;"
+  }
+]

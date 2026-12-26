@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+    xmlns:ears="http://antigravity.ai/ears"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+    xmlns:cell="http://antigravity.ai/cell" version="1.0" name="Identity" binding="early" initial="IdentityInit">
+    <cell:editorinfo viewport="-324.25;-131.37;0.7694"/>
+    <state id="IdentityInit" initial="LoadModules">
+        <cell:editorinfo geometry="150.00;150.00;-20;-20;1739;2326"/>
+        <invoke id="IdentityDB" src="Identity_DB.scxml" autoforward="true"/>
+        <state id="LoadModules">
+            <cell:editorinfo geometry="404.00;70.00;-20;-20;220;70"/>
+            <onentry>
+                <script>Bio.Chromosome.AddProto({"filename":"Identity.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../P2PNetwork/P2PNetwork.proto"})</script>
+                <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+                <send event="Identity.WaitForInvoke"/>
+            </onentry>
+            <transition event="Identity.WaitForInvoke" target="CheckLocalIdentity" cond="'::RideP2P.User.account' == ''" type="external"/>
+            <transition event="Identity.WaitForInvoke" target="LoadMyIdentity" type="external"/>
+        </state>
+        <state id="CheckLocalIdentity">
+            <onentry>
+                <send event="Identity.LoadIdentity">
+                    <param name="uuid" expr=""/>
+                    <param name="target" expr="Identity.db_result.SP_LoadIdentity"/>
+                    <param name="done_message" expr="Identity.CheckLocal.Done"/>
+                </send>
+            </onentry>
+            <!-- Only auto-restore from DB when the latest non-guest row is a driver (for headless service);
+                 otherwise enter Unregistered so clearing browser account does not resurrect a passenger. -->
+            <transition event="Identity.CheckLocal.Done" target="LoadMyIdentity" cond="::Identity.db_result.SP_LoadIdentity[].length ＞ 0 &amp;&amp; '::Identity.db_result.SP_LoadIdentity[0][role]' == 'driver'" type="external">
+                <assign location="RideP2P.User.account" expr="::Identity.db_result.SP_LoadIdentity[0][uuid]"/>
+            </transition>
+            <transition event="Identity.CheckLocal.Done" target="Unregistered" type="external"/>
+        </state>
+        <state id="Unregistered">
+            <cell:editorinfo geometry="575.00;455.00;-20;-20;220;70"/>
+            <onentry>
+                <send event="Identity.NotRegistered"/>
+            </onentry>
+            <transition event="Identity.SubmitVoiceprint" target="SaveInitialVoiceprint" type="external">
+                <assign location="Identity.voiceprint_array" expr="::Identity.SubmitVoiceprint.voiceprint_array"/>
+                <assign location="Identity.reg_name" expr="::Identity.SubmitVoiceprint.name"/>
+                <assign location="Identity.reg_phone" expr="::Identity.SubmitVoiceprint.phone"/>
+                <assign location="Identity.reg_device_id" expr="::Identity.SubmitVoiceprint.device_id"/>
+                <log label="Identity" expr="SUBMIT_VP.len = ::Identity.SubmitVoiceprint.voiceprint_array[].length, SUBMIT_VP = ::Identity.SubmitVoiceprint.voiceprint_array"/>
+                <script>Converter.Push({
+                    "type": "LSH",
+                    "model_list": [
+                        {
+                            "src": "Identity.voiceprint_array",
+                            "target": "voiceprint_hash"
+                        }
+                    ]
+                })</script>
+                <script>Bio.Chromosome.GenerateUUID({"target_model_name":"new_uuid"})</script>
+                <script>Bio.Chromosome.ReplaceString({"target_model_name":"new_uuid", "source_model_name":"new_uuid", "to_be_replaced":"-", "replace_with":""})</script>
+            </transition>
+            <transition event="Identity.StartGuest" target="GenerateGuestIdentity" type="external"/>
+            <!-- Recovery: service sends User.LoginApplied only AFTER assigning
+                 RideP2P.User.*, so a WebView login that raced (and lost against)
+                 Identity.WaitForInvoke can still restore the registered identity
+                 instead of being stuck in Unregistered. Empty account (headless)
+                 keeps the existing guest behavior. -->
+            <transition event="User.LoginApplied" target="LoadMyIdentity" cond="'::RideP2P.User.account' != ''" type="external"/>
+        </state>
+        <state id="SaveInitialVoiceprint">
+            <onentry>
+                <if cond="::Identity.voiceprint_array[].length ≠ 0">
+                    <assign location="Identity.VoicePrintData.voice_print" expr="::Identity.voiceprint_array"/>
+                    <else/>
+                    <assign location="Identity.VoicePrintData.voice_print" expr="[1,2,3,4,5,6]"/>
+                </if>
+                <log label="Identity" expr="VP_model = ::Identity.VoicePrintData.voice_print"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Identity.VoicePrintData", "target_model_name": "Temp.raw_proto"})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.raw_proto", "target": "b64_voiceprint_array"}]})</script>
+                <send event="Identity.SaveIdentity">
+                    <param name="uuid" expr="::new_uuid"/>
+                    <param name="voiceprint_array" expr="::b64_voiceprint_array"/>
+                    <param name="name" expr="::Identity.reg_name"/>
+                    <param name="phone" expr="::Identity.reg_phone"/>
+                    <param name="role" expr="passenger"/>
+                    <param name="device_id" expr="::Identity.reg_device_id"/>
+                    <param name="pubkey" expr=""/>
+                    <param name="privkey" expr=""/>
+                    <param name="is_guest" expr="0"/>
+                    <param name="guest_rides_left" expr="0"/>
+                    <param name="target" expr="Identity.db_result.SP_SaveIdentity"/>
+                    <param name="done_message" expr="Identity.SaveVoiceprint.Done"/>
+                </send>
+            </onentry>
+            <transition event="Identity.SaveVoiceprint.Done" target="FetchVoiceprintFromSQLite" type="external"/>
+        </state>
+        <state id="FetchVoiceprintFromSQLite">
+            <onentry>
+                <send event="Identity.LoadIdentity">
+                    <param name="uuid" expr="::new_uuid"/>
+                    <param name="target" expr="Identity.db_result.SP_LoadIdentity"/>
+                    <param name="done_message" expr="Identity.LoadVoiceprint.Done"/>
+                </send>
+            </onentry>
+            <transition event="Identity.LoadVoiceprint.Done" target="RecoverIdentity" type="external">
+                <if cond="::Identity.db_result.SP_LoadIdentity[].length ＞ 0">
+                    <assign location="account_ssot" expr="::Identity.db_result.SP_LoadIdentity[0][uuid]"/>
+                    <assign location="b64_voiceprint_from_db" expr="::Identity.db_result.SP_LoadIdentity[0][voiceprint_array]"/>
+                    <assign location="Identity.reg_name" expr="::Identity.db_result.SP_LoadIdentity[0][name]"/>
+                    <assign location="Identity.reg_phone" expr="::Identity.db_result.SP_LoadIdentity[0][phone]"/>
+                    <assign location="b64_voiceprint_array" expr="::b64_voiceprint_from_db"/>
+                    <!-- Point account at the newly registered identity so LoadMyIdentity loads the real row, not the empty/guest uuid -->
+                    <assign location="RideP2P.User.account" expr="::account_ssot"/>
+                    <else/>
+                    <!-- Fallback: retain new_uuid so account is never cleared if db read is empty -->
+                    <assign location="account_ssot" expr="::new_uuid"/>
+                    <assign location="RideP2P.User.account" expr="::new_uuid"/>
+                </if>
+            </transition>
+        </state>
+        <state id="RecoverIdentity">
+            <cell:editorinfo geometry="1005.00;770.00;-20;-20;304;124"/>
+            <onentry>
+                <log label="Identity" expr="Attempting to recover identity from Relay..."/>
+                <!-- Carry the one-way device fingerprint so the Relay can rebind
+                     device_fingerprint on a voiceprint hit (same HMAC as Backup). -->
+                <assign location="Temp.recover_device_id" expr="::Identity.reg_device_id"/>
+                <if cond="'::Temp.recover_device_id' == ''">
+                    <assign location="Temp.recover_device_id" expr="::RideP2P.User.deviceId"/>
+                </if>
+                <assign location="Temp.device_salt" expr="cell-ridep2p-device-v1"/>
+                <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.device_salt", "model_list": [{"src": "Temp.recover_device_id", "target": "Temp.recover_device_raw"}]})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.recover_device_raw", "target": "Temp.recover_device_fp"}]})</script>
+                <send event="Relay.C2S.RecoverIdentityReq">
+                    <param name="voiceprint_hash" expr="::voiceprint_hash"/>
+                    <param name="device_id" expr="::Temp.recover_device_fp"/>
+                </send>
+                <send event="Timer.Set">
+                    <param name="id" expr="RecoveryTimeout"/>
+                    <param name="interval" expr="3000"/>
+                    <param name="period" expr="false"/>
+                </send>
+            </onentry>
+            <!-- Server returns empty pubkey: no existing identity or duplicate registration allowed -> generate identity -->
+            <transition event="Relay.S2C.RecoverIdentityRes" cond="'::Relay.S2C.RecoverIdentityRes.pubkey' == ''" target="GenerateIdentity" type="external">
+                <log label="Identity" expr="No existing identity on Relay or new registration allowed. Proceed to GenerateIdentity."/>
+                <send event="Timer.Cancel">
+                    <param name="id" expr="RecoveryTimeout"/>
+                </send>
+            </transition>
+            <!-- Server returns non-empty pubkey: existing identity found -> restore it -->
+            <transition event="Relay.S2C.RecoverIdentityRes" cond="'::Relay.S2C.RecoverIdentityRes.pubkey' != ''">
+                <log label="Identity" expr="Received RecoverIdentityRes with existing pubkey"/>
+                <assign location="new_pubkey" expr="::Relay.S2C.RecoverIdentityRes.pubkey"/>
+                <!-- HKDF-Extract: PRK = HMAC-SHA256(salt, voiceprint_hash) -->
+                <assign location="Temp.hkdf_salt" expr="RideP2P-Identity-v1"/>
+                <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.hkdf_salt", "model_list": [{"src": "voiceprint_hash", "target": "Temp.prk"}]})</script>
+                <!-- HKDF-Expand: seed = HMAC-SHA256(PRK, info || 0x01) -->
+                <assign location="Temp.hkdf_info" expr="ed25519-seed"/>
+                <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.prk", "model_list": [{"src": "Temp.hkdf_info", "target": "Temp.ed_seed"}]})</script>
+                <!-- Serialize voiceprint_array via Protobuf -->
+                <assign location="Identity.VoicePrintData.voice_print" expr="::Identity.voiceprint_array"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Identity.VoicePrintData", "target_model_name": "raw_voiceprint_proto"})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "raw_voiceprint_proto", "target": "b64_voiceprint_array"}]})</script>
+                <if cond="'::RideP2P.User.account' != ''">
+                    <assign location="new_uuid" expr="::RideP2P.User.account"/>
+                </if>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.ed_seed", "target": "new_privkey"}]})</script>
+                <send event="Identity.SaveIdentity">
+                    <param name="uuid" expr="::new_uuid"/>
+                    <param name="pubkey" expr="::new_pubkey"/>
+                    <param name="privkey" expr="::new_privkey"/>
+                    <param name="voiceprint_array" expr="::b64_voiceprint_array"/>
+                    <param name="name" expr="::Identity.reg_name"/>
+                    <param name="phone" expr="::Identity.reg_phone"/>
+                    <param name="role" expr="passenger"/>
+                    <param name="is_guest" expr="0"/>
+                    <param name="guest_rides_left" expr="0"/>
+                    <param name="target" expr="Identity.db_result.SP_SaveIdentity"/>
+                    <param name="done_message" expr="Identity.SaveIdentity.Done"/>
+                </send>
+            </transition>
+            <transition event="Identity.SaveIdentity.Done" target="LoadMyIdentity" type="external"/>
+            <transition event="Timer.Timeout.RecoveryTimeout" target="GenerateIdentity" type="external">
+                <log label="Identity" expr="Recovery timed out or no identity found. Generating new identity."/>
+            </transition>
+        </state>
+        <state id="GenerateIdentity">
+            <cell:editorinfo geometry="1070.33;2216.00;-20;-20;260;70"/>
+            <onentry>
+                <!-- HKDF-Extract: PRK = HMAC-SHA256(salt, voiceprint_hash) -->
+                <assign location="Temp.hkdf_salt" expr="RideP2P-Identity-v1"/>
+                <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.hkdf_salt", "model_list": [{"src": "voiceprint_hash", "target": "Temp.prk"}]})</script>
+                <!-- HKDF-Expand: seed = HMAC-SHA256(PRK, info || 0x01) -->
+                <assign location="Temp.hkdf_info" expr="ed25519-seed"/>
+                <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.prk", "model_list": [{"src": "Temp.hkdf_info", "target": "Temp.ed_seed"}]})</script>
+                <!-- ED25519 keypair from deterministic seed -->
+                <script>Converter.Push({"type": "ED25519", "key_model": "Temp.ed_seed", "model_list": [{"target": "raw_pubkey"}]})</script>
+                <!-- Base64 encode pubkey -->
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "raw_pubkey", "target": "b64_pubkey"}]})</script>
+                <!-- Serialize voiceprint_array via Protobuf -->
+                <assign location="Identity.VoicePrintData.voice_print" expr="::Identity.voiceprint_array"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Identity.VoicePrintData", "target_model_name": "raw_voiceprint_proto"})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "raw_voiceprint_proto", "target": "b64_voiceprint_array"}]})</script>
+                <if cond="'::RideP2P.User.account' != ''">
+                    <assign location="new_uuid" expr="::RideP2P.User.account"/>
+                </if>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.ed_seed", "target": "new_privkey"}]})</script>
+                <send event="Identity.SaveIdentity">
+                    <param name="uuid" expr="::new_uuid"/>
+                    <param name="pubkey" expr="::b64_pubkey"/>
+                    <param name="privkey" expr="::new_privkey"/>
+                    <param name="voiceprint_array" expr="::b64_voiceprint_array"/>
+                    <param name="name" expr="::Identity.reg_name"/>
+                    <param name="phone" expr="::Identity.reg_phone"/>
+                    <param name="role" expr="passenger"/>
+                    <param name="is_guest" expr="0"/>
+                    <param name="guest_rides_left" expr="0"/>
+                    <param name="target" expr="Identity.db_result.SP_SaveIdentity"/>
+                    <param name="done_message" expr="Identity.SaveIdentity.Done"/>
+                </send>
+                <!-- Relay backup carries only a one-way device fingerprint, never the raw device_id.
+                     Skip the hash when the device id is empty so no bogus fingerprint is bound.
+                     Do not send BackupIdentityReq here: RelayClient may still be in Standby
+                     and would drop it. The backup is deferred to RelaySyncBackup in main,
+                     which runs after Relay authentication has settled. -->
+                <assign location="Temp.bk_raw_device_id" expr="::Identity.reg_device_id"/>
+                <if cond="'::Temp.bk_raw_device_id' == ''">
+                    <assign location="Temp.bk_raw_device_id" expr="::RideP2P.User.deviceId"/>
+                </if>
+                <assign location="Temp.device_fingerprint" expr="''"/>
+                <if cond="'::Temp.bk_raw_device_id' != ''">
+                    <assign location="Temp.device_salt" expr="cell-ridep2p-device-v1"/>
+                    <script>Converter.Push({"type": "HMAC_SHA256", "key_model": "Temp.device_salt", "model_list": [{"src": "Temp.bk_raw_device_id", "target": "Temp.device_fingerprint_raw"}]})</script>
+                    <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "Temp.device_fingerprint_raw", "target": "Temp.device_fingerprint"}]})</script>
+                </if>
+                <assign location="Identity.backup_device_fp" expr="::Temp.device_fingerprint"/>
+                <assign location="Identity.pending_backup" expr="true"/>
+                <assign location="Identity.backup_recovery_tried" expr="false"/>
+            </onentry>
+            <transition event="Identity.SaveIdentity.Done" target="FinalizeIdentityFromMemory" type="external"/>
+        </state>
+        <!-- The identity just saved is fully available in memory. Reading it back
+             from SQLite is redundant and, if the SP definition is stale (e.g. right
+             after an OTA hot reload), the read misses the freshly written row and
+             drops the user back to Unregistered (forced logout to guest home). -->
+        <state id="FinalizeIdentityFromMemory">
+            <cell:editorinfo geometry="1070.33;2360.00;-20;-20;260;70"/>
+            <onentry>
+                <assign location="RideP2P.User.account" expr="::new_uuid"/>
+                <assign location="my_uuid" expr="::new_uuid"/>
+                <assign location="my_pubkey" expr="::b64_pubkey"/>
+                <assign location="my_privkey" expr="::new_privkey"/>
+                <assign location="Identity.voiceprint_array" expr="::Identity.voiceprint_array"/>
+                <send event="Generic.Client.Login.Result">
+                    <param name="account" expr="::new_uuid"/>
+                    <param name="message" expr="Login successfully"/>
+                </send>
+            </onentry>
+            <transition target="Idle" type="external" cond="'::new_uuid' != ''"/>
+            <transition target="Unregistered" type="external"/>
+        </state>
+        <state id="GenerateGuestIdentity">
+            <cell:editorinfo geometry="1389.00;797.00;-20;-20;310;70"/>
+            <onentry>
+                <script>Bio.Chromosome.GenerateUUID({"target_model_name":"new_uuid"})</script>
+                <script>Bio.Chromosome.ReplaceString({"target_model_name":"new_uuid", "source_model_name":"new_uuid", "to_be_replaced":"-", "replace_with":""})</script>
+                <script>Converter.Push({"type": "ED25519", "key_model": "new_uuid", "model_list": [{"target": "raw_pubkey"}]})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "raw_pubkey", "target": "b64_pubkey"}]})</script>
+                <assign location="new_privkey" expr="::new_uuid"/>
+                <send event="Identity.SaveIdentity">
+                    <param name="uuid" expr="::new_uuid"/>
+                    <param name="pubkey" expr="::b64_pubkey"/>
+                    <param name="privkey" expr="::new_privkey"/>
+                    <param name="is_guest" expr="1"/>
+                    <param name="guest_rides_left" expr="3"/>
+                    <param name="target" expr="Identity.db_result.SP_SaveIdentity"/>
+                    <param name="done_message" expr="Identity.SaveIdentity.Done"/>
+                </send>
+            </onentry>
+            <transition event="Identity.SaveIdentity.Done" target="LoadMyIdentity" type="external"/>
+        </state>
+        <state id="LoadMyIdentity">
+            <cell:editorinfo geometry="1218.00;1129.00;-20;-20;240;70"/>
+            <onentry>
+                <send event="Identity.LoadIdentity">
+                    <param name="uuid" expr="::RideP2P.User.account"/>
+                    <param name="target" expr="Identity.db_result.SP_LoadIdentity"/>
+                    <param name="done_message" expr="Identity.LoadIdentity.Done"/>
+                </send>
+            </onentry>
+            <transition event="Identity.LoadIdentity.Done" target="LoadVoiceprintTemplate" type="external" cond="::Identity.db_result.SP_LoadIdentity[].length ＞ 0">
+                <assign location="my_uuid" expr="::Identity.db_result.SP_LoadIdentity[0][uuid]"/>
+                <assign location="my_pubkey" expr="::Identity.db_result.SP_LoadIdentity[0][pubkey]"/>
+                <assign location="my_privkey" expr="::Identity.db_result.SP_LoadIdentity[0][privkey]"/>
+                <send event="Generic.Client.Login.Result">
+                    <param name="account" expr="::RideP2P.User.account"/>
+                    <param name="message" expr="Login successfully"/>
+                </send>
+            </transition>
+            <transition event="Identity.LoadIdentity.Done" target="Unregistered" type="external"/>
+        </state>
+        <state id="LoadVoiceprintTemplate">
+            <cell:editorinfo geometry="372.00;1290.00;-20;-20;250;70"/>
+            <onentry>
+                <!-- Restore the registered voiceprint template into datamodel so the
+                     boarding identity gate can run Converter.COSINE against it. -->
+                <assign location="b64_voiceprint_from_db" expr="::Identity.db_result.SP_LoadIdentity[0][voiceprint_array]"/>
+                <if cond="'::b64_voiceprint_from_db' ≠ ''">
+                    <script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "b64_voiceprint_from_db", "target": "Temp.raw_voiceprint_proto"}]})</script>
+                    <script>Bio.Chromosome.DecomposeMessage({"payload": "::Temp.raw_voiceprint_proto", "message_name": "Identity.VoicePrintData"})</script>
+                    <assign location="Identity.voiceprint_array" expr="::Identity.VoicePrintData.voice_print"/>
+                    <if cond="::Identity.voiceprint_array[].length ≠ 0">
+                        <script>Converter.Push({
+                            "type": "LSH",
+                            "model_list": [
+                                {
+                                    "src": "Identity.voiceprint_array",
+                                    "target": "voiceprint_hash"
+                                }
+                            ]
+                        })</script>
+                        <assign location="Identity.backup_recovery_tried" expr="false"/>
+                    <else/>
+                        <assign location="voiceprint_hash" expr=""/>
+                    </if>
+                    <else/>
+                    <assign location="Identity.voiceprint_array" expr=""/>
+                    <assign location="voiceprint_hash" expr=""/>
+                </if>
+                <log label="Identity" expr="VP template loaded, len=::Identity.voiceprint_array[].length"/>
+            </onentry>
+            <transition type="external" target="Idle"/>
+        </state>
+        <state id="Idle">
+            <cell:editorinfo geometry="809.00;1719.00;-20;-20;288;172"/>
+            <onentry>
+                <send event="Identity.Ready"/>
+                <log label="Idle" expr="onentry() peer_id: ::my_uuid, pubkey: ::my_pubkey, count of session keys: ::Identity.KeysToLoad[].length"/>
+            </onentry>
+            <transition event="Identity.SubmitVoiceprint" target="SaveInitialVoiceprint" type="external">
+                <assign location="Identity.voiceprint_array" expr="::Identity.SubmitVoiceprint.voiceprint_array"/>
+                <assign location="Identity.reg_name" expr="::Identity.SubmitVoiceprint.name"/>
+                <assign location="Identity.reg_phone" expr="::Identity.SubmitVoiceprint.phone"/>
+                <assign location="Identity.reg_device_id" expr="::Identity.SubmitVoiceprint.device_id"/>
+                <script>Converter.Push({
+                    "type": "LSH",
+                    "model_list": [
+                        {
+                            "src": "Identity.voiceprint_array",
+                            "target": "voiceprint_hash"
+                        }
+                    ]
+                })</script>
+                <script>Bio.Chromosome.GenerateUUID({"target_model_name":"new_uuid"})</script>
+                <script>Bio.Chromosome.ReplaceString({"target_model_name":"new_uuid", "source_model_name":"new_uuid", "to_be_replaced":"-", "replace_with":""})</script>
+                <assign location="Identity.VoicePrintData.voice_print" expr="::Identity.voiceprint_array"/>
+                <script>Bio.Chromosome.ComposeMessage({"message_name": "Identity.VoicePrintData", "target_model_name": "raw_voiceprint_proto"})</script>
+                <script>Converter.Push({"type": "BASE64", "model_list": [{"src": "raw_voiceprint_proto", "target": "b64_voiceprint_array"}]})</script>
+            </transition>
+            <transition event="Identity.GetInfo">
+                <send event="Identity.GetInfo.Result">
+                    <param name="peer_id" expr="::my_uuid"/>
+                    <param name="pubkey" expr="::my_pubkey"/>
+                </send>
+            </transition>
+            <transition event="Identity.ExportQR">
+                <send event="Identity.ExportQR.Result">
+                    <param name="json_payload" expr="::my_pubkey"/>
+                </send>
+            </transition>
+            <transition event="Identity.ComputeSessionKey">
+                <assign location="peer_pubkey" expr="::Identity.ComputeSessionKey.peer_pubkey"/>
+                <script>Converter.Push({"type": "X25519", "key_model": "my_privkey", "seed_model": "peer_pubkey", "model_list": [{"target": "raw_aes_session_key"}]})</script>
+                <send event="P2PNetwork.SetKey">
+                    <param name="peer_id" expr="::Identity.ComputeSessionKey.peer_id"/>
+                    <param name="aes_key" expr="::raw_aes_session_key"/>
+                </send>
+            </transition>
+            <transition event="Identity.Revoke" target="RevokeIdentity" type="external"/>
+        </state>
+        <state id="RevokeIdentity">
+            <cell:editorinfo geometry="857.00;2046.00;-20;-20;240;70"/>
+            <onentry>
+                <send event="Identity.DeleteIdentity">
+                    <param name="target" expr="Identity.db_result.SP_DeleteIdentity"/>
+                    <param name="done_message" expr="Identity.DeleteIdentity.Done"/>
+                </send>
+                <send event="Identity.Revoke.Result">
+                    <param name="success" expr="1"/>
+                </send>
+            </onentry>
+            <transition target="GenerateIdentity" type="external"/>
+        </state>
+        <transition event="Bio.Cell.Destroyed" target="Final_1" type="external"/>
+    </state>
+    <final id="Final_1">
+        <cell:editorinfo geometry="909.50;3001.00;-20;-20;220;70"/>
+    </final>
+</scxml>

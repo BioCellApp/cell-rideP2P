@@ -1,0 +1,5 @@
+#!/bin/bash
+pushd .
+cd ../bin
+./ConsoleApp app/cell_rideP2P.scxml 
+popd

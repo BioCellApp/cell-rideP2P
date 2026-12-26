@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="RelayServer_DB_Identity" initial="WaitCall">
+    <state id="WaitCall">
+        <onentry>
+            <script>Bio.Chromosome.AddProto({"filename":"../lib/Relay/Relay.proto"})</script>
+        </onentry>
+        <!-- Intercept BackupIdentityReq from the network and save to DB -->
+        <transition type="external" event="Relay.C2S.RatingSync">
+            <log label="WaitCall" expr="Relay.C2S.RatingSync"/>
+        </transition>
+    </state>
+</scxml>

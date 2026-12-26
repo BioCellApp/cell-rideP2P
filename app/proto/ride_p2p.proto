@@ -1,0 +1,43 @@
+// ⚠️ DEPRECATED — All P2P messages moved to Ride.proto
+// This file is kept for reference only. Do NOT use in production.
+
+syntax = "proto3";
+
+package ride;
+
+message RideQuery {
+    string pubkey = 1;
+    string from_address = 2;
+    double distance = 3;
+}
+
+message RideQuote {
+    double price = 1;
+    string driver_id = 2;
+    int32 eta_mins = 3;
+}
+
+enum Status {
+    EN_ROUTE = 0;
+    ARRIVED = 1;
+    IN_TRANSIT = 2;
+    COMPLETED = 3;
+    CANCELLED = 4;
+}
+
+message RideAccept {
+    string driver_id = 1;
+    double accepted_price = 2;
+}
+
+message RideStatus {
+    Status status = 1;
+    string details = 2;
+}
+
+message RideSOS {
+    string sender_id = 1;
+    double lat = 2;
+    double lng = 3;
+    string license_plate = 4;
+}

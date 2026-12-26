@@ -1,0 +1,67 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "component": "div",
+      "style": "text-align: left; font-size: 1.8rem; font-weight: bold; margin: 30px 5% 16px; color: rgba(255,255,255,0.9);",
+      "content": "::RideP2P.Language[::Language][driver_orders_title]"
+    },
+    {
+      "id": "driver_gps_always_hint",
+      "component": "div",
+      "style": "clear: left; margin: 0px 5% 12px; padding: 12px; background: rgba(255,179,0,0.15); border: 1px solid #FFB300; border-radius: 12px; color: #FFB300; font-size: 0.85rem; text-align: center; font-weight: 500;",
+      "invisible": "::(!::DriverOrders.isEmpty)",
+      "content": "::RideP2P.Language[::Language][driver_gps_always_tip]"
+    },
+    {
+      "id": "orders_count_badge",
+      "component": "div",
+      "style": "text-align: center; font-size: 0.9rem; color: var(--color(--text-muted)); margin: 0px 5% 12px;",
+      "content": "::DriverOrders.countText"
+    },
+    {
+      "id": "driver_restricted_alert",
+      "component": "div",
+      "style": "clear: left; margin: 0px 5% 12px; padding: 12px; background: rgba(255, 179, 0, 0.15); border: 1px solid #FFB300; border-radius: 12px; color: #FFB300; font-size: 0.9rem; text-align: center; font-weight: 500;",
+      "content": "::RideP2P.Language[::Language][credit_restricted_alert_msg]",
+      "invisible": "::(!::RideP2P.UIState.creditRestricted)"
+    },
+    {
+      "id": "orders_list",
+      "component": "Section",
+      "subcomponent": "div",
+      "style": "margin: 0px 5% 16px;",
+      "invisible": "::(::DriverOrders.isEmpty)",
+      "items": "::(::DriverOrders.list)"
+    },
+    {
+      "id": "no_orders_hint",
+      "component": "div",
+      "style": "text-align: center; padding: 40px 0; color: var(--color(--text-muted)); font-size: 0.9rem;",
+      "invisible": "::(!::DriverOrders.isEmpty)",
+      "content": "::RideP2P.Language[::Language][driver_orders_empty_hint]"
+    },
+    {
+      "id": "request_cancel_notice",
+      "component": "div",
+      "style": "margin: 0px 5% 12px; padding: 12px; background: rgba(33, 150, 243, 0.15); border: 1px solid #2196F3; border-radius: 12px; color: #64B5F6; font-size: 0.9rem; text-align: center;",
+      "invisible": "::(!::RideP2P.UIState.requestCancelNotice_visible)",
+      "content": "::RideP2P.UIState.requestCancelNotice_text"
+    }
+  ],
+  "methodList": [
+    {
+      "component": "Section",
+      "functionName": "handleClick",
+      "functionValue": "js/driver-orders_handleClick.js"
+    },
+    {
+      "component": "Section",
+      "functionName": "handleChanged",
+      "functionValue": "js/driver-orders_handleChanged.js"
+    }
+  ]
+}

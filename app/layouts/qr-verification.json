@@ -1,0 +1,214 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "id": "qr_verification_page",
+      "component": "Card",
+      "style": "position: relative; width: 90%; max-width: 360px; max-height: 82vh; margin: 60px auto 20px auto; border-radius: 24px; background: rgba(25, 28, 34, 0.94); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65); padding: 20px 16px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 10px; overflow-y: auto;",
+      "items": [
+        {
+          "component": "h2",
+          "class": "text-gradient",
+          "style": "font-size: 1.35rem; font-weight: 700; text-align: center;",
+          "invisible": "::(::Verification[showVoice])",
+          "content": "::RideP2P.Language[::Language][qr_verification_title]"
+        },
+        {
+          "component": "h2",
+          "class": "text-gradient",
+          "style": "font-size: 1.35rem; font-weight: 700; text-align: center;",
+          "invisible": "::(!::Verification[showVoice])",
+          "content": "::RideP2P.Language[::Language][qr_verification_voice_title]"
+        },
+        {
+          "id": "qr_scanner_view",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::Verification[showScanner])",
+          "style": "width: 190px; height: 190px; border: 2px dashed rgba(255,255,255,0.3); border-radius: 20px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3); position: relative; overflow: hidden;",
+          "items": [
+            {
+              "component": "div",
+              "style": "font-size: 1.05rem; line-height: 1.5; text-align: center; padding: 0 16px; opacity: 0.75;",
+              "content": "::RideP2P.Language[::Language][qr_verification_scanning]"
+            },
+            {
+              "id": "scan_corner_tl",
+              "component": "div",
+              "style": "position: absolute; top: 10px; left: 10px; width: 28px; height: 28px; border-top: 4px solid var(--color-primary); border-left: 4px solid var(--color-primary); border-radius: 8px 0 0 0;"
+            },
+            {
+              "id": "scan_corner_tr",
+              "component": "div",
+              "style": "position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-top: 4px solid var(--color-primary); border-right: 4px solid var(--color-primary); border-radius: 0 8px 0 0;"
+            },
+            {
+              "id": "scan_corner_bl",
+              "component": "div",
+              "style": "position: absolute; bottom: 10px; left: 10px; width: 28px; height: 28px; border-bottom: 4px solid var(--color-primary); border-left: 4px solid var(--color-primary); border-radius: 0 0 0 8px;"
+            },
+            {
+              "id": "scan_corner_br",
+              "component": "div",
+              "style": "position: absolute; bottom: 10px; right: 10px; width: 28px; height: 28px; border-bottom: 4px solid var(--color-primary); border-right: 4px solid var(--color-primary); border-radius: 0 0 8px 0;"
+            }
+          ]
+        },
+        {
+          "id": "status_distance",
+          "component": "Card",
+          "class": "glass-panel",
+          "invisible": "::(!::Verification[showDistance])",
+          "style": "width: 100%; max-width: 280px; padding: 14px; text-align: center; background: rgba(255,255,255,0.05); border-radius: 16px;",
+          "items": [
+            {
+              "component": "div",
+              "style": "font-size: 0.95rem;",
+              "content": "::RideP2P.Language[::Language][qr_verification_distance_verifying]"
+            },
+            {
+              "id": "decode_source",
+              "component": "div",
+              "style": "font-size: 0.8rem; color: var(--color-primary); margin-top: 4px;",
+              "content": "::Verification[decode_source]"
+            },
+            {
+              "component": "div",
+              "invisible": "::(!::Verification[distance_error])",
+              "style": "font-size: 0.85rem; color: #ff5252; margin-top: 6px;",
+              "content": "::RideP2P.Language[::Language][qr_verification_distance_mismatch]"
+            }
+          ]
+        },
+        {
+          "id": "status_voice",
+          "component": "Card",
+          "class": "glass-panel",
+          "invisible": "::(!::Verification[showVoice])",
+          "style": "width: 100%; max-width: 280px; padding: 14px; text-align: center; background: rgba(255,255,255,0.05); border-radius: 16px;",
+          "items": [
+            {
+              "id": "voice_challenge_plate",
+              "component": "div",
+              "style": "font-size: 1.6rem; font-weight: 800; letter-spacing: 2px; color: #ffffff; margin-top: 6px;",
+              "content": "::DriverOffers.offer_plate"
+            },
+            {
+              "id": "voice_challenge_hint",
+              "component": "div",
+              "style": "font-size: 0.9rem; color: #ffeb3b; margin-top: 6px; line-height: 1.4; font-weight: 500; text-align: center; white-space: pre-line;",
+              "content": "::RideP2P.Language[::Language][qr_verification_voice_challenge_hint]"
+            },
+            {
+              "id": "voice_status_recording",
+              "component": "div",
+              "invisible": "::('::Verification[voice_state]' == 'recording' ? 'false' : 'true')",
+              "style": "font-size: 1.05rem; color: #ffeb3b; margin-top: 6px; line-height: 1.4; font-weight: 700; text-align: center;",
+              "content": "::RideP2P.Language[::Language][qr_verification_voice_recording]"
+            },
+            {
+              "id": "voice_status_matching",
+              "component": "div",
+              "invisible": "::('::Verification[voice_state]' == 'matching' ? 'false' : 'true')",
+              "style": "font-size: 1.05rem; color: var(--color-primary); margin-top: 6px; line-height: 1.4; font-weight: 700; text-align: center;",
+              "content": "::RideP2P.Language[::Language][qr_verification_verifying_result]"
+            },
+            {
+              "id": "voice_error_mismatch",
+              "component": "div",
+              "invisible": "::('::Verification[voice_state]' == 'failed' && '::Verification[voice_error_type]' == 'mismatch' ? 'false' : 'true')",
+              "style": "font-size: 0.85rem; color: #ff5252; margin-top: 6px;",
+              "content": "::RideP2P.Language[::Language][qr_verification_voice_mismatch]"
+            },
+            {
+              "id": "voice_error_record",
+              "component": "div",
+              "invisible": "::('::Verification[voice_state]' == 'failed' && '::Verification[voice_error_type]' == 'record_fail' ? 'false' : 'true')",
+              "style": "font-size: 0.85rem; color: #ff5252; margin-top: 6px;",
+              "content": "::RideP2P.Language[::Language][register_voice_error_record_fail]"
+            }
+          ]
+        },
+        {
+          "id": "scan_error_text",
+          "component": "div",
+          "invisible": "::(!::Verification[scan_error])",
+          "style": "font-size: 0.85rem; color: #ff5252; margin-top: 4px; text-align: center;",
+          "content": "::RideP2P.Language[::Language][qr_verification_scan_error]"
+        },
+        {
+          "id": "skip_blocked_text",
+          "component": "div",
+          "invisible": "::(!::Verification[skip_blocked])",
+          "style": "text-align: center; font-size: 0.85rem; color: #FFC107; margin-bottom: 16px; line-height: 1.5;",
+          "content": "::RideP2P.Language[::Language][qr_verification_skip_blocked_distance]"
+        },
+        {
+          "id": "btn_start_scan",
+          "component": "v-btn",
+          "class": "btn-primary",
+          "invisible": "::(!::Verification[showScanner])",
+          "style": "padding: 10px 20px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; width: 100%; max-width: 280px;",
+          "content": "::RideP2P.Language[::Language][qr_verification_btn_start_scan]"
+        },
+        {
+          "id": "btn_skip_qr",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "invisible": "::(!::Verification[showScanner])",
+          "style": "background: rgba(255, 255, 255, 0.14); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 10px 20px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; width: 100%; max-width: 280px;",
+          "content": "::RideP2P.Language[::Language][qr_verification_skip_qr]"
+        },
+        {
+          "id": "btn_start_voice",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "invisible": "::(!::Verification[showVoice] || ('::Verification[voice_state]' != 'ready' && '::Verification[voice_state]' != 'failed'))",
+          "style": "background: rgba(255, 255, 255, 0.14); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 10px 20px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; width: 100%; max-width: 280px;",
+          "content": "::RideP2P.Language[::Language][qr_verification_voice_start_verify]"
+        },
+        {
+          "id": "btn_skip_to_sos",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "invisible": "::(!::Verification[showVoice])",
+          "style": "background: rgba(255, 255, 255, 0.14); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 10px 20px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; width: 100%; max-width: 280px;",
+          "content": "::RideP2P.Language[::Language][qr_verification_skip_voice]"
+        },
+        {
+          "id": "btn_close_qr",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "style": "background: rgba(239, 68, 68, 0.15); color: #ff6b6b; border: 1px solid rgba(239, 68, 68, 0.4); padding: 10px 20px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; width: 100%; max-width: 280px;",
+          "content": "::RideP2P.Language[::Language][qr_verification_btn_cancel_order]"
+        },
+        {
+          "id": "btn_simulate_scan",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "invisible": "::(!::RideP2P.Private.const[is_dev] || !::Verification[showScanner])",
+          "style": "background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); padding: 8px 16px; border-radius: 14px; font-weight: 500; font-size: 0.85rem; width: 100%; max-width: 280px; margin-top: 4px;",
+          "content": "[dev] Simulate Scan"
+        },
+        {
+          "id": "btn_simulate_distance",
+          "component": "v-btn",
+          "class": "btn-secondary",
+          "invisible": "::(!::RideP2P.Private.const[is_dev] || !::Verification[showDistance])",
+          "style": "background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); padding: 8px 16px; border-radius: 14px; font-weight: 500; font-size: 0.85rem; width: 100%; max-width: 280px; margin-top: 4px;",
+          "content": "[dev] Simulate Distance OK"
+        }
+      ]
+    }
+  ],
+  "bottomSheetItems": [],
+  "methodList": [
+    {
+      "component": "Card",
+      "functionName": "handleClick",
+      "functionValue": "js/qr-verification_handleClick.js"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "bottomSheetItems": [
+    {
+      "id": "guest_limit_alert",
+      "component": "div",
+      "style": "clear: left; padding: 12px; margin: 12px 5%; background: rgba(255, 60, 60, 0.2); border: 1px solid rgb(255, 60, 60); border-radius: 12px; font-weight: 600; color: #ff5252; text-align: center; font-size: 1.1rem;",
+      "content": "::RideP2P.Language[::Language][guest_limit_alert_msg]"
+    },
+    {
+      "id": "goto_register_btn",
+      "component": "v-btn",
+      "class": "bg-primary text-white",
+      "style": "width: 90%; margin: 0px 5% 16px; font-size: 1.1rem; height: 48px; border-radius: 16px; font-weight: bold;",
+      "content": "::RideP2P.Language[::Language][register_user_button]"
+    }
+  ],
+  "methodList": []
+}

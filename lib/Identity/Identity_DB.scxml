@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="Identity_DB" initial="WaitCall">
+    <state id="WaitCall">
+        <!-- Indirect copy: pour the strongly-typed object from engineer into DB parameter space -->
+        <transition type="external" event="Identity.SaveIdentity">
+            <assign location="Identity.db_args.SP_SaveIdentity.*"/>
+            <assign location="Identity.db_args.SP_SaveIdentity.*" expr="::Identity.SaveIdentity.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_SaveIdentity"/>
+                <param name="target" expr="::Identity.SaveIdentity.target"/>
+                <param name="done_message" expr="::Identity.SaveIdentity.done_message"/>
+            </send>
+        </transition>
+
+        <transition type="external" event="Identity.LoadIdentity">
+            <assign location="Identity.db_args.SP_LoadIdentity.*"/>
+            <assign location="Identity.db_args.SP_LoadIdentity.*" expr="::Identity.LoadIdentity.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_LoadIdentity"/>
+                <param name="target" expr="::Identity.LoadIdentity.target"/>
+                <param name="done_message" expr="::Identity.LoadIdentity.done_message"/>
+                <param name="show_result" expr="true"/>
+            </send>
+        </transition>
+
+        <transition type="external" event="Identity.DeleteIdentity">
+            <assign location="Identity.db_args.SP_DeleteIdentity.*"/>
+            <assign location="Identity.db_args.SP_DeleteIdentity.*" expr="::Identity.DeleteIdentity.*"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_DeleteIdentity"/>
+                <param name="target" expr="::Identity.DeleteIdentity.target"/>
+                <param name="done_message" expr="::Identity.DeleteIdentity.done_message"/>
+            </send>
+        </transition>
+
+
+        <transition type="external" event="Identity.LoadById">
+            <assign location="Identity.db_args.SP_LoadIdentity.*"/>
+            <assign location="Identity.db_args.SP_LoadIdentity.uuid" expr="::Identity.LoadById.peer_id"/>
+            <send event="Storage.CallStoredProc">
+                <param name="spName" expr="SP_LoadIdentity"/>
+                <param name="target" expr="::Identity.LoadById.target"/>
+                <param name="done_message" expr="::Identity.LoadById.done_message"/>
+            </send>
+        </transition>
+    </state>
+</scxml>

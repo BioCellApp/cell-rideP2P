@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+  xmlns:ears="http://antigravity.ai/ears"
+  xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+  xmlns:cell="http://antigravity.ai/cell" version="1.0" name="CellRideP2P_iOSPathway" initial="Init">
+  <cell:editorinfo viewport="191.17;298.86;0.5080"/>
+  <state id="Init">
+    <cell:editorinfo geometry="16.92;-57.88;-20;-20;120;100"/>
+    <onentry>
+      <script>Bio.Cell.NewRNA({"name":"iOSPathway"})</script>
+    </onentry>
+    <transition target="Running" cond="::return.Bio.Cell.NewRNA" type="external"/>
+    <transition target="Final_1" type="external"/>
+  </state>
+  <state id="Running">
+    <cell:editorinfo geometry="505.69;-145.02;-20;-20;274;278"/>
+    <transition event="Web.AddProto" type="internal">
+      <script>Web.AddProto</script>
+    </transition>
+    <transition event="Web.AddJS" type="internal">
+      <script>Web.AddJS</script>
+    </transition>
+    <transition event="Web.RunJS" type="internal">
+      <script>Web.RunJS</script>
+    </transition>
+    <transition event="Generic.Client.Login" type="internal">
+      <script>Generic.Client.Login</script>
+    </transition>
+    <transition event="Generic.Client.Login.Result" type="internal">
+      <script>Generic.Client.Login.Result</script>
+    </transition>
+    <transition event="Generic.Client.ConfigComplete" type="internal">
+      <script>Generic.Client.ConfigComplete</script>
+    </transition>
+    <transition event="Generic.Client.ExitApp" type="internal">
+      <script>Generic.Client.ExitApp</script>
+    </transition>
+    <transition event="Generic.Client.Logout" type="internal">
+      <script>Generic.Client.Logout</script>
+    </transition>
+    <transition event="Generic.Client.ShowMessage" type="internal">
+      <script>Generic.Client.ShowMessage</script>
+    </transition>
+    <transition event="Generic.Client.Redirect" type="internal">
+      <script>Generic.Client.Redirect</script>
+    </transition>
+    <transition event="Storage.RequestDbKey" type="internal">
+      <script>Storage.RequestDbKey</script>
+    </transition>
+    <transition event="VuetifyKits.Layout" type="internal">
+      <script>VuetifyKits.Layout</script>
+    </transition>
+    <transition event="VuetifyKits.PartialLayout" type="internal">
+      <script>VuetifyKits.PartialLayout</script>
+    </transition>
+    <transition event="Ride.Internal.GpsControl" type="internal">
+      <script>Ride.Internal.GpsControl</script>
+    </transition>
+    <transition event="Ride.Internal.AdControl" type="internal">
+      <script>Ride.Internal.AdControl</script>
+    </transition>
+    <transition event="Ride.OrderNotification" type="internal">
+      <script>Ride.OrderNotification</script>
+    </transition>
+  </state>
+  <transition event="Bio.Cell.Destroyed" target="Final_1" type="external"/>
+  <final id="Final_1">
+    <cell:editorinfo geometry="462.00;1321.00;-20;-20;180;45"/>
+  </final>
+</scxml>

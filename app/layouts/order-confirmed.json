@@ -1,0 +1,402 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [
+    {
+      "id": "order_confirmed_root",
+      "component": "Container",
+      "subcomponent": "div",
+      "invisible": "::('::RideP2P.User.role' != 'driver')",
+      "style": "position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden; background-color: transparent; z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 16px; box-sizing: border-box; pointer-events: none;",
+      "items": [
+        {
+          "id": "order_confirmed_card_driver",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "position: relative; width: 88%; max-width: 400px; max-height: 67vh; overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; background: rgba(30, 30, 30, 0.95); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 24px; padding: 32px 24px; backdrop-filter: blur(10px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6); pointer-events: auto;",
+          "items": [
+            {
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "text-align: center; margin-bottom: 20px;",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 3rem;",
+                  "content": "✅"
+                },
+                {
+                  "component": "h2",
+                  "style": "font-size: 1.4rem; font-weight: 800; color: rgba(255,255,255,0.9); margin-top: 12px;",
+                  "content": "::RideP2P.Language[::Language][order_confirmed_title]"
+                }
+              ]
+            },
+            {
+              "id": "order_info_section",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "background: rgba(255,255,255,0.05); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+              "items": [
+                {
+                  "id": "peer_name_row",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+                  "items": [
+                    {
+                      "component": "span",
+                      "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                      "content": "::OrderConfirmed.peerLabel"
+                    },
+                    {
+                      "id": "peer_name",
+                      "component": "span",
+                      "style": "font-size: 1.1rem; font-weight: 700; color: rgba(255,255,255,0.9);",
+                      "content": "::OrderConfirmed.peerName"
+                    }
+                  ]
+                },
+                {
+                  "id": "peer_phone_row",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+                  "invisible": "::('::OrderConfirmed.peerPhone' == '')",
+                  "items": [
+                    {
+                      "component": "span",
+                      "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                      "content": "::RideP2P.Language[::Language][order_confirmed_peer_phone]"
+                    },
+                    {
+                      "id": "peer_phone",
+                      "component": "span",
+                      "style": "font-size: 1rem; font-weight: 600; color: var(--color-primary); font-family: monospace;",
+                      "content": "::OrderConfirmed.peerPhone"
+                    }
+                  ]
+                },
+                {
+                  "id": "price_row",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+                  "items": [
+                    {
+                      "component": "span",
+                      "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                      "content": "::RideP2P.Language[::Language][order_confirmed_price]"
+                    },
+                    {
+                      "id": "order_price_number_double",
+                      "component": "span",
+                      "style": "font-size: 1.4rem; font-weight: 800; color: var(--color-primary);",
+                      "content": "$ #::OrderConfirmed.price#"
+                    }
+                  ]
+                },
+                {
+                  "id": "plate_row",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+                  "invisible": "::(!::OrderConfirmed.showPlate)",
+                  "items": [
+                    {
+                      "component": "span",
+                      "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                      "content": "::RideP2P.Language[::Language][order_confirmed_plate]"
+                    },
+                    {
+                      "id": "plate_number",
+                      "component": "span",
+                      "style": "font-size: 1rem; font-weight: 700; color: rgba(255,255,255,0.9); font-family: monospace;",
+                      "content": "::OrderConfirmed.plateNumber"
+                    }
+                  ]
+                },
+                {
+                  "id": "route_row",
+                  "component": "Section",
+                  "subcomponent": "div",
+                  "style": "display: flex; justify-content: space-between; align-items: flex-start;",
+                  "items": [
+                    {
+                      "component": "span",
+                      "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                      "content": "::RideP2P.Language[::Language][order_confirmed_route]"
+                    },
+                    {
+                      "id": "route_text",
+                      "component": "span",
+                      "style": "font-size: 0.75rem; color: rgba(255,255,255,0.8); text-align: right; max-width: 60%;",
+                      "content": "::OrderConfirmed.route"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "driver_qr_wait_section",
+              "component": "Section",
+              "subcomponent": "div",
+              "invisible": "::(!::DriverOrders.everArrivedPickupFence)",
+              "style": "width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 16px;",
+              "items": [
+                {
+                  "component": "img",
+                  "src": "data:image/png;base64,::DriverQr.png_b64_str",
+                  "style": "width: 200px; height: 200px; border-radius: 12px; background: #fff;"
+                },
+                {
+                  "component": "p",
+                  "style": "color: rgba(255,255,255,0.7); text-align: center; font-size: 0.9rem;",
+                  "content": "::RideP2P.Language[::Language][qr_verification_driver_show_qr]"
+                }
+              ]
+            },
+            {
+              "id": "pickup_changed_notice",
+              "component": "div",
+              "style": "width: 100%; display: flex; align-items: center; gap: 10px; background: rgba(33, 150, 243, 0.15); border: 1px solid rgba(33, 150, 243, 0.5); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; color: #64B5F6; font-size: 0.9rem; font-weight: 600;",
+              "invisible": "::(::RideP2P.User.role != 'driver' || ::Ride.RidePickupChangedReply.agreed != true)",
+              "content": "::RideP2P.Language[::Language][order_confirmed_pickup_changed]"
+            },
+            {
+              "id": "action_hint",
+              "component": "div",
+              "style": "text-align: center; font-size: 0.85rem; color: rgba(255,255,255,0.6); margin-bottom: 16px; line-height: 1.5;",
+              "content": "::OrderConfirmed.actionHint"
+            },
+            {
+              "id": "finish_trip_btn",
+              "component": "v-btn",
+              "disabled": "::DriverOrders.finishBtnDisabled",
+              "style": "width: 100%; background: rgba(76, 175, 80, 0.18); border: 1px solid rgba(76, 175, 80, 0.45); color: #81c784; padding: 0 12px; border-radius: 12px; font-size: 0.95rem; font-weight: 600; margin-bottom: 10px;",
+              "content": "::RideP2P.Language[::Language][finish_trip_btn]"
+            },
+            {
+              "id": "order_confirmed_cancel_btn",
+              "component": "v-btn",
+              "style": "width: 100%; background: rgba(255, 82, 82, 0.15); border: 1px solid rgba(255, 82, 82, 0.4); color: #ff5252; padding: 0 12px; border-radius: 12px; font-size: 0.95rem; font-weight: 600;",
+              "content": "::RideP2P.Language[::Language][order_confirmed_cancel]"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bottomSheetItems": [
+    {
+      "id": "order_confirmed_card_passenger",
+      "component": "Section",
+      "subcomponent": "div",
+      "invisible": "::('::RideP2P.User.role' == 'driver')",
+      "style": "padding: 20px 16px; display: flex; flex-direction: column;",
+      "items": [
+        {
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "text-align: center; margin-bottom: 20px;",
+          "items": [
+            {
+              "component": "span",
+              "style": "font-size: 3rem;",
+              "content": "✅"
+            },
+            {
+              "component": "h2",
+              "style": "font-size: 1.4rem; font-weight: 800; color: rgba(255,255,255,0.9); margin-top: 12px;",
+              "content": "::RideP2P.Language[::Language][order_confirmed_title]"
+            }
+          ]
+        },
+        {
+          "id": "order_info_section",
+          "component": "Section",
+          "subcomponent": "div",
+          "style": "background: rgba(255,255,255,0.05); border-radius: 16px; padding: 16px; margin-bottom: 16px;",
+          "items": [
+            {
+              "id": "peer_name_row",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                  "content": "::OrderConfirmed.peerLabel"
+                },
+                {
+                  "id": "peer_name",
+                  "component": "span",
+                  "style": "font-size: 1.1rem; font-weight: 700; color: rgba(255,255,255,0.9);",
+                  "content": "::OrderConfirmed.peerName"
+                }
+              ]
+            },
+            {
+              "id": "peer_phone_row",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+              "invisible": "::('::OrderConfirmed.peerPhone' == '')",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                  "content": "::RideP2P.Language[::Language][order_confirmed_peer_phone]"
+                },
+                {
+                  "id": "peer_phone",
+                  "component": "span",
+                  "style": "font-size: 1rem; font-weight: 600; color: var(--color-primary); font-family: monospace;",
+                  "content": "::OrderConfirmed.peerPhone"
+                }
+              ]
+            },
+            {
+              "id": "price_row",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                  "content": "::RideP2P.Language[::Language][order_confirmed_price]"
+                },
+                {
+                  "id": "order_price_number_double",
+                  "component": "span",
+                  "style": "font-size: 1.4rem; font-weight: 800; color: var(--color-primary);",
+                  "content": "$ #::OrderConfirmed.price#"
+                }
+              ]
+            },
+            {
+              "id": "plate_row",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+              "invisible": "::(!::OrderConfirmed.showPlate)",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                  "content": "::RideP2P.Language[::Language][order_confirmed_plate]"
+                },
+                {
+                  "id": "plate_number",
+                  "component": "span",
+                  "style": "font-size: 1rem; font-weight: 700; color: rgba(255,255,255,0.9); font-family: monospace;",
+                  "content": "::OrderConfirmed.plateNumber"
+                }
+              ]
+            },
+            {
+              "id": "route_row",
+              "component": "Section",
+              "subcomponent": "div",
+              "style": "display: flex; justify-content: space-between; align-items: flex-start;",
+              "items": [
+                {
+                  "component": "span",
+                  "style": "font-size: 0.85rem; color: var(--color(--text-muted));",
+                  "content": "::RideP2P.Language[::Language][order_confirmed_route]"
+                },
+                {
+                  "id": "route_text",
+                  "component": "span",
+                  "style": "font-size: 0.75rem; color: rgba(255,255,255,0.8); text-align: right; max-width: 60%;",
+                  "content": "::OrderConfirmed.route"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "order_confirmed_vehicle_photos",
+          "component": "Section",
+          "subcomponent": "div",
+          "invisible": "::(!::OrderConfirmed.hasVehiclePhotos)",
+          "style": "display: flex; gap: 10px; margin-bottom: 16px;",
+          "items": [
+            {
+              "id": "order_confirmed_front_photo_box",
+              "component": "Section",
+              "subcomponent": "div",
+              "invisible": "::(!::OrderConfirmed.hasVehicleFrontPhoto)",
+              "style": "flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; background: rgba(255,255,255,0.05); padding: 8px; border-radius: 12px;",
+              "items": [
+                {
+                  "id": "order_confirmed_front_photo_img",
+                  "component": "img",
+                  "alt": "Front Photo",
+                  "src": "::OrderConfirmed.vehicleFrontPhoto",
+                  "style": "width: 100%; height: 100px; object-fit: cover; border-radius: 6px;"
+                },
+                {
+                  "id": "order_confirmed_front_photo_label",
+                  "component": "span",
+                  "style": "font-size: 0.75rem; color: rgba(255,255,255,0.75);",
+                  "content": "::RideP2P.Language[::Language][register_car_front]"
+                }
+              ]
+            },
+            {
+              "id": "order_confirmed_rear_photo_box",
+              "component": "Section",
+              "subcomponent": "div",
+              "invisible": "::(!::OrderConfirmed.hasVehicleRearPhoto)",
+              "style": "flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; background: rgba(255,255,255,0.05); padding: 8px; border-radius: 12px;",
+              "items": [
+                {
+                  "id": "order_confirmed_rear_photo_img",
+                  "component": "img",
+                  "alt": "Rear Photo",
+                  "src": "::OrderConfirmed.vehicleRearPhoto",
+                  "style": "width: 100%; height: 100px; object-fit: cover; border-radius: 6px;"
+                },
+                {
+                  "id": "order_confirmed_rear_photo_label",
+                  "component": "span",
+                  "style": "font-size: 0.75rem; color: rgba(255,255,255,0.75);",
+                  "content": "::RideP2P.Language[::Language][register_car_side]"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "action_hint",
+          "component": "div",
+          "style": "text-align: center; font-size: 0.85rem; color: rgba(255,255,255,0.6); margin-bottom: 16px; line-height: 1.5;",
+          "content": "::OrderConfirmed.actionHint"
+        },
+        {
+          "id": "order_confirmed_cancel_btn_sheet",
+          "component": "v-btn",
+          "style": "width: 100%; background: rgba(255, 82, 82, 0.15); border: 1px solid rgba(255, 82, 82, 0.4); color: #ff5252; padding: 0 12px; border-radius: 12px; font-size: 0.95rem; font-weight: 600;",
+          "content": "::RideP2P.Language[::Language][order_confirmed_cancel]"
+        },
+        {
+          "id": "order_confirmed_change_pickup_btn",
+          "component": "v-btn",
+          "style": "width: 100%; background: rgba(33, 150, 243, 0.15); border: 1px solid rgba(33, 150, 243, 0.5); color: #64B5F6; padding: 0 12px; border-radius: 12px; font-size: 0.95rem; font-weight: 600; margin-top: 10px;",
+          "content": "::RideP2P.Language[::Language][order_confirmed_change_pickup]"
+        },
+        {
+          "id": "order_confirmed_board_btn",
+          "component": "v-btn",
+          "disabled": "::OrderConfirmed.boardBtnDisabled",
+          "style": "width: 100%; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0 12px; border-radius: 12px; font-size: 0.95rem; font-weight: 600; margin-top: 10px;",
+          "content": "::OrderConfirmed.boardBtnText"
+        }
+      ]
+    }
+  ]
+}

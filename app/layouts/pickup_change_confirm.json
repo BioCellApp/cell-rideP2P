@@ -1,0 +1,28 @@
+{
+  "mapSelectionActive": false,
+  "mapMarkers": [],
+  "mapPolyline": [],
+  "appMainRoot": [],
+  "bottomSheetItems": [
+    {
+      "id": "pickup_change_request_notice",
+      "component": "div",
+      "style": "clear: left; text-align: center; padding: 6px 5% 10px; margin: 6px 5%; background: rgba(var(--color-primary-rgb), 0.2); border-radius: 12px; border: 1px dashed rgba(var(--color-primary-rgb), 0.5); font-weight: 600; color: var(--color-primary); line-height: 1.5;",
+      "content": "::RideP2P.Language[::Language][pickup_change_confirm_warn]"
+    },
+    {
+      "id": "pickup_change_accept_btn",
+      "component": "v-btn",
+      "class": "bg-primary text-white",
+      "style": "clear: left; width: 40%; margin: 4px 5% 8px; height: 44px; border-radius: 16px; font-weight: bold; float: left;",
+      "content": "::RideP2P.Language[::Language][pickup_change_confirm_accept]"
+    },
+    {
+      "id": "pickup_change_reject_btn",
+      "component": "v-btn",
+      "class": "bg-grey text-white",
+      "style": "clear: none; width: 40%; margin: 4px 0px 8px; height: 44px; border-radius: 16px;",
+      "content": "::RideP2P.Language[::Language][pickup_change_confirm_reject]"
+    }
+  ]
+}

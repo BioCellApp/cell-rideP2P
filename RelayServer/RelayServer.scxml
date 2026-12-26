@@ -1,0 +1,1295 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" binding="early"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext" name="RelayServer" qt:editorversion="4.12.4">
+    <state id="RelayServer" initial="Init">
+        <qt:editorinfo scenegeometry="-59.73;157.43;-340.48;2.72;1155.35;271.09" geometry="-59.73;157.43;-280.75;-154.71;1155.35;271.09"/>
+        <invoke src="../lib/Storage/Storage.scxml" id="Storage" autoforward="true"/>
+        <invoke src="../lib/Timer/Timer.scxml" id="Timer" autoforward="true"/>
+        <invoke src="../lib/APNsPush/APNsPush.scxml" id="apns_push" autoforward="true"/>
+        <state id="Init">
+            <qt:editorinfo geometry="-145.49;62.51;35.14;-331.10;120;100" scenegeometry="367.29;342.41;402.43;11.31;120;100"/>
+            <onentry>
+                <script>Bio.Cell.NewRNA({"name":"FileIO"})</script>
+                <script>Bio.Cell.NewRNA({"name":"Converter"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../lib/Storage/Storage.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../lib/APNsPush/APNsPush.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../lib/Relay/Relay.proto"})</script>
+                <script>Bio.Chromosome.AddProto({"filename":"../app/Ride/Ride.proto"})</script>
+                <assign location="RelayServer.clients" expr="{}"/>
+                <assign location="RelayServer.pending_passengers" expr="{}"/>
+                <assign location="RelayServer.push_tokens" expr="{}"/>
+                <!-- Offline driver ghost snapshot tier (4h retention per product_spec §8.6).
+                     Kept separate from clients[] so Relay.RideQuery can still be
+                     answered via server-side ghost bidding after disconnect. -->
+                <assign location="RelayServer.driver_snapshots" expr="{}"/>
+                <!-- Online driver-only registry (excludes passengers) for fast LBS broadcast.
+                     Kept in sync with clients[] on Register/Deregister/UpdateLocation. -->
+                <assign location="RelayServer.driver_clients" expr="{}"/>
+                <!-- Active pending RideRequest orders (TTL 5 min per product_spec §7.3).
+                     Stored when a Ride.RideRequest broadcast arrives; used to push
+                     pending orders to drivers who (re)connect later. -->
+                <assign location="RelayServer.active_orders" expr="[]"/>
+                <!-- Offline critical-message mailboxes live only in SQLite (365-day TTL);
+                     on-demand indexed queries replace the former in-memory cache. -->
+                <assign location="RelayServer.mail_sweep_ticks" expr="0"/>
+                <!-- Companion key lists for TTL sweeps (foreach index is positional, not map key) -->
+                <assign location="RelayServer.clients_keys" expr="[]"/>
+                <assign location="RelayServer.pending_keys" expr="[]"/>
+                <assign location="RelayServer.snapshot_keys" expr="[]"/>
+                <!-- Guest/test identity TOFU pins (no registry row exists for them);
+                     initialized once here so a later check never resets the maps -->
+                <assign location="RelayServer.ephemeral_pubkeys" expr="{}"/>
+                <assign location="RelayServer.ephemeral_devices" expr="{}"/>
+                <script>FileIO.Read({"filename":"./Global_Const.json","target":"RelayServer.Global.const"})</script>
+                <assign location="RelayServer.Global.const" expr="::RelayServer.Global.const"/>
+                <script>FileIO.Read({"filename":"./Language.json","target":"RelayServer.Language"})</script>
+                <assign location="RelayServer.Language" expr="::RelayServer.Language"/>
+                <script>FileIO.Read({"filename":"./Private_Const.json","target":"RelayServer.Private.const"})</script>
+            </onentry>
+            <transition type="external" target="BuildDB" cond="::return.Bio.Cell.NewRNA"/>
+        </state>
+        <state id="BuildDB">
+            <onentry>
+                <send event="Storage.InitDB">
+                    <param name="db_path" expr="../data/relay_server.db"/>
+                    <param name="db_secret" expr="relay_secret"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.InitDB.Result" target="CreateTable"/>
+        </state>
+
+        <state id="CreateTable">
+            <onentry>
+                <assign location="RelayServer.temp.create_sql" expr="CREATE TABLE IF NOT EXISTS voiceprint_registry (voiceprint_hash TEXT PRIMARY KEY, pubkey TEXT NOT NULL, credit_score REAL DEFAULT 60.0, peer_id TEXT, v_buckets TEXT, merkle_root TEXT, last_updated INTEGER, device_fingerprint TEXT DEFAULT '', second_chance_used INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS offline_mailboxes (msg_key TEXT PRIMARY KEY, target TEXT, sender TEXT, payload_b64 TEXT, iv TEXT, payload_type TEXT, updated_at INTEGER);CREATE INDEX IF NOT EXISTS idx_offline_mailboxes_target ON offline_mailboxes (target);CREATE INDEX IF NOT EXISTS idx_offline_mailboxes_updated_at ON offline_mailboxes (updated_at);CREATE TABLE IF NOT EXISTS peer_credit_events (peer_id TEXT NOT NULL, counterparty_id TEXT NOT NULL, request_id TEXT NOT NULL, delta REAL NOT NULL, kind TEXT NOT NULL, credited_at INTEGER NOT NULL, PRIMARY KEY (peer_id, request_id));CREATE TABLE IF NOT EXISTS peer_session_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, peer_id TEXT, action TEXT, device_id TEXT, detail TEXT, created_at INTEGER);CREATE INDEX IF NOT EXISTS idx_peer_session_audit_peer ON peer_session_audit (peer_id);CREATE TABLE IF NOT EXISTS peer_penalty_receipts (issuer_peer_id TEXT NOT NULL, subject_peer_id TEXT NOT NULL, request_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_hash TEXT, occurred_at_ms INTEGER, signature TEXT, created_at INTEGER, PRIMARY KEY (issuer_peer_id, request_id, reason));CREATE INDEX IF NOT EXISTS idx_penalty_receipts_subject ON peer_penalty_receipts (subject_peer_id);CREATE TABLE IF NOT EXISTS peer_penalty_rebuttals (request_id TEXT NOT NULL, subject_peer_id TEXT NOT NULL, issuer_peer_id TEXT NOT NULL, PRIMARY KEY (request_id, subject_peer_id, issuer_peer_id));"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::RelayServer.temp.create_sql"/>
+                    <param name="done_message" expr="Storage.CreateTable.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateTable.Done" target="CreateSP_CheckColumns"/>
+        </state>
+
+        <!-- Storage.Execute does not return a result model, so column probing uses
+             a stored procedure plus Storage.CallStoredProc, whose target is supported.
+             Older Relay databases can miss either new backup column. -->
+        <state id="CreateSP_CheckColumns">
+            <onentry>
+                <assign location="RelayServer.temp.check_columns_sql" expr="SELECT SUM(CASE WHEN name = 'device_fingerprint' THEN 1 ELSE 0 END) AS has_fingerprint, SUM(CASE WHEN name = 'last_updated' THEN 1 ELSE 0 END) AS has_last_updated, SUM(CASE WHEN name = 'second_chance_used' THEN 1 ELSE 0 END) AS has_second_chance_used FROM pragma_table_info('voiceprint_registry')"/>
+                <assign location="RelayServer.temp.check_columns_params" expr="[]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_CheckRegistryColumns"/>
+                    <param name="full_script" expr="::RelayServer.temp.check_columns_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.check_columns_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_CheckColumns.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_CheckColumns.Done" target="CheckRegistryColumns"/>
+        </state>
+
+        <state id="CheckRegistryColumns">
+            <onentry>
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_CheckRegistryColumns"/>
+                    <param name="target" expr="RelayServer.column_check"/>
+                    <param name="done_message" expr="Storage.ColumnCheck.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.ColumnCheck.Done" target="AddDeviceFingerprintColumn" cond="::RelayServer.column_check[0][has_fingerprint] == 0 || ::RelayServer.column_check[0][has_fingerprint] == 0"/>
+            <transition type="external" event="Storage.ColumnCheck.Done" target="AddLastUpdatedColumn" cond="::RelayServer.column_check[0][has_last_updated] == 0 || ::RelayServer.column_check[0][has_last_updated] == 0"/>
+            <transition type="external" event="Storage.ColumnCheck.Done" target="AddSecondChanceColumn" cond="::RelayServer.column_check[0][has_second_chance_used] == 0"/>
+            <transition type="external" event="Storage.ColumnCheck.Done" target="CreateSP_Backup"/>
+        </state>
+
+        <state id="AddDeviceFingerprintColumn">
+            <onentry>
+                <assign location="RelayServer.temp.add_column_sql" expr="ALTER TABLE voiceprint_registry ADD COLUMN device_fingerprint TEXT DEFAULT ''"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::RelayServer.temp.add_column_sql"/>
+                    <param name="done_message" expr="Storage.AddFingerprintColumn.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.AddFingerprintColumn.Done" target="AddLastUpdatedColumn" cond="::RelayServer.column_check[0][has_last_updated] == 0 || ::RelayServer.column_check[0][has_last_updated] == 0"/>
+            <transition type="external" event="Storage.AddFingerprintColumn.Done" target="AddSecondChanceColumn" cond="::RelayServer.column_check[0][has_second_chance_used] == 0"/>
+            <transition type="external" event="Storage.AddFingerprintColumn.Done" target="CreateSP_Backup"/>
+        </state>
+
+        <state id="AddLastUpdatedColumn">
+            <onentry>
+                <assign location="RelayServer.temp.add_last_updated_sql" expr="ALTER TABLE voiceprint_registry ADD COLUMN last_updated INTEGER"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::RelayServer.temp.add_last_updated_sql"/>
+                    <param name="done_message" expr="Storage.AddLastUpdatedColumn.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.AddLastUpdatedColumn.Done" target="AddSecondChanceColumn" cond="::RelayServer.column_check[0][has_second_chance_used] == 0"/>
+            <transition type="external" event="Storage.AddLastUpdatedColumn.Done" target="CreateSP_Backup"/>
+        </state>
+
+        <state id="AddSecondChanceColumn">
+            <onentry>
+                <assign location="RelayServer.temp.add_second_chance_sql" expr="ALTER TABLE voiceprint_registry ADD COLUMN second_chance_used INTEGER DEFAULT 0"/>
+                <send event="Storage.Execute">
+                    <param name="sql" expr="::RelayServer.temp.add_second_chance_sql"/>
+                    <param name="done_message" expr="Storage.AddSecondChanceColumn.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.AddSecondChanceColumn.Done" target="CreateSP_Backup"/>
+        </state>
+
+        <state id="CreateSP_Backup">
+            <onentry>
+                <!-- UPSERT guarded by pubkey: a different pubkey can never overwrite an existing voiceprint_hash row -->
+                <assign location="RelayServer.temp.backup_sql" expr="INSERT INTO voiceprint_registry (voiceprint_hash, pubkey, credit_score, device_fingerprint, peer_id, last_updated) VALUES (?, ?, 60.0, ?, ?, strftime('%s','now')) ON CONFLICT(voiceprint_hash) DO UPDATE SET device_fingerprint = excluded.device_fingerprint, peer_id = excluded.peer_id, last_updated = excluded.last_updated WHERE voiceprint_registry.pubkey = excluded.pubkey"/>
+                <assign location="RelayServer.temp.backup_params" expr="[&quot;RelayServer.db_args.SP_BackupIdentity.voiceprint_hash&quot;, &quot;RelayServer.db_args.SP_BackupIdentity.pubkey&quot;, &quot;RelayServer.db_args.SP_BackupIdentity.device_fingerprint&quot;, &quot;RelayServer.db_args.SP_BackupIdentity.peer_id&quot;]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_BackupIdentity"/>
+                    <param name="full_script" expr="::RelayServer.temp.backup_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.backup_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_Backup.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_Backup.Done" target="CreateSP_FindVoiceprintByLSH"/>
+        </state>
+
+        <!-- Per-band LSH lookup: matches when at least match_percent of the incoming
+             comma-separated bands are identical at the same band index. -->
+        <state id="CreateSP_FindVoiceprintByLSH">
+            <onentry>
+                <assign location="RelayServer.temp.find_lsh_sql" expr="WITH RECURSIVE params(h, pct) AS (SELECT ?, CAST(? AS INTEGER)), incoming(idx, band, rest) AS (SELECT 0, CASE WHEN instr(h, ',') &gt; 0 THEN substr(h, 1, instr(h, ',') - 1) ELSE h END, CASE WHEN instr(h, ',') &gt; 0 THEN substr(h, instr(h, ',') - -1) ELSE '' END FROM params WHERE h != '' UNION ALL SELECT idx - -1, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, 1, instr(rest, ',') - 1) ELSE rest END, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, instr(rest, ',') - -1) ELSE '' END FROM incoming WHERE rest != '' AND idx &lt; 32), total(cnt) AS (SELECT COUNT(*) FROM incoming), stored(voiceprint_hash, pubkey, credit_score, peer_id, last_updated, idx, band, rest) AS (SELECT voiceprint_hash, pubkey, credit_score, peer_id, COALESCE(last_updated, 0), 0, CASE WHEN instr(voiceprint_hash, ',') &gt; 0 THEN substr(voiceprint_hash, 1, instr(voiceprint_hash, ',') - 1) ELSE voiceprint_hash END, CASE WHEN instr(voiceprint_hash, ',') &gt; 0 THEN substr(voiceprint_hash, instr(voiceprint_hash, ',') - -1) ELSE '' END FROM voiceprint_registry WHERE voiceprint_hash != '' UNION ALL SELECT voiceprint_hash, pubkey, credit_score, peer_id, last_updated, idx - -1, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, 1, instr(rest, ',') - 1) ELSE rest END, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, instr(rest, ',') - -1) ELSE '' END FROM stored WHERE rest != '' AND idx &lt; 32) SELECT s.voiceprint_hash, s.pubkey, s.credit_score, s.peer_id, COUNT(*) AS matched_bands FROM stored s JOIN incoming i ON s.idx = i.idx AND s.band = i.band CROSS JOIN total t CROSS JOIN params p WHERE t.cnt &gt; 0 GROUP BY s.voiceprint_hash HAVING COUNT(*) * 100 &gt;= t.cnt * p.pct ORDER BY matched_bands DESC, s.last_updated DESC LIMIT 1"/>
+                <assign location="RelayServer.temp.find_lsh_params" expr="[&quot;RelayServer.db_args.SP_FindVoiceprintByLSH.voiceprint_hash&quot;,&quot;RelayServer.db_args.SP_FindVoiceprintByLSH.match_percent&quot;]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_FindVoiceprintByLSH"/>
+                    <param name="full_script" expr="::RelayServer.temp.find_lsh_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.find_lsh_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_FindVoiceprintByLSH.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_FindVoiceprintByLSH.Done" target="CreateSP_MigrateIdentityByLSH"/>
+        </state>
+
+        <!-- In-place migration of a matched registry row to the new hash/pubkey/device/peer,
+             preserving credit_score and second_chance_used. -->
+        <state id="CreateSP_MigrateIdentityByLSH">
+            <onentry>
+                <assign location="RelayServer.temp.migrate_lsh_sql" expr="UPDATE voiceprint_registry SET voiceprint_hash = ?, pubkey = ?, device_fingerprint = ?, peer_id = ?, last_updated = strftime('%s','now') WHERE voiceprint_hash = ?"/>
+                <assign location="RelayServer.temp.migrate_lsh_params" expr="[&quot;RelayServer.db_args.SP_MigrateIdentityByLSH.new_voiceprint_hash&quot;,&quot;RelayServer.db_args.SP_MigrateIdentityByLSH.pubkey&quot;,&quot;RelayServer.db_args.SP_MigrateIdentityByLSH.device_fingerprint&quot;,&quot;RelayServer.db_args.SP_MigrateIdentityByLSH.peer_id&quot;,&quot;RelayServer.db_args.SP_MigrateIdentityByLSH.old_voiceprint_hash&quot;]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_MigrateIdentityByLSH"/>
+                    <param name="full_script" expr="::RelayServer.temp.migrate_lsh_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.migrate_lsh_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_MigrateIdentityByLSH.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_MigrateIdentityByLSH.Done" target="CreateSP_Recover"/>
+        </state>
+
+        <state id="CreateSP_Recover">
+            <onentry>
+                <assign location="RelayServer.temp.recover_sql" expr="WITH RECURSIVE params(h, pct) AS (SELECT ?, CAST(? AS INTEGER)), incoming(idx, band, rest) AS (SELECT 0, CASE WHEN instr(h, ',') &gt; 0 THEN substr(h, 1, instr(h, ',') - 1) ELSE h END, CASE WHEN instr(h, ',') &gt; 0 THEN substr(h, instr(h, ',') - -1) ELSE '' END FROM params WHERE h != '' UNION ALL SELECT idx - -1, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, 1, instr(rest, ',') - 1) ELSE rest END, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, instr(rest, ',') - -1) ELSE '' END FROM incoming WHERE rest != '' AND idx &lt; 32), total(cnt) AS (SELECT COUNT(*) FROM incoming), stored(voiceprint_hash, pubkey, credit_score, peer_id, last_updated, idx, band, rest) AS (SELECT voiceprint_hash, pubkey, credit_score, peer_id, COALESCE(last_updated, 0), 0, CASE WHEN instr(voiceprint_hash, ',') &gt; 0 THEN substr(voiceprint_hash, 1, instr(voiceprint_hash, ',') - 1) ELSE voiceprint_hash END, CASE WHEN instr(voiceprint_hash, ',') &gt; 0 THEN substr(voiceprint_hash, instr(voiceprint_hash, ',') - -1) ELSE '' END FROM voiceprint_registry WHERE voiceprint_hash != '' UNION ALL SELECT voiceprint_hash, pubkey, credit_score, peer_id, last_updated, idx - -1, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, 1, instr(rest, ',') - 1) ELSE rest END, CASE WHEN instr(rest, ',') &gt; 0 THEN substr(rest, instr(rest, ',') - -1) ELSE '' END FROM stored WHERE rest != '' AND idx &lt; 32) SELECT s.voiceprint_hash, s.pubkey, s.credit_score, s.peer_id, COUNT(*) AS matched_bands FROM stored s JOIN incoming i ON s.idx = i.idx AND s.band = i.band CROSS JOIN total t CROSS JOIN params p WHERE t.cnt &gt; 0 GROUP BY s.voiceprint_hash HAVING COUNT(*) * 100 &gt;= t.cnt * p.pct ORDER BY matched_bands DESC, s.last_updated DESC LIMIT 1"/>
+                <assign location="RelayServer.temp.recover_params" expr="[&quot;RelayServer.db_args.SP_RecoverIdentity.voiceprint_hash&quot;,&quot;RelayServer.db_args.SP_RecoverIdentity.match_percent&quot;]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_RecoverIdentity"/>
+                    <param name="full_script" expr="::RelayServer.temp.recover_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.recover_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_Recover.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_Recover.Done" target="CreateSP_SyncCredit"/>
+        </state>
+        <state id="CreateSP_SyncCredit">
+            <onentry>
+                <assign location="RelayServer.temp.sync_credit_sql" expr="SELECT credit_score, COALESCE(last_updated, 0) AS last_updated, COALESCE(second_chance_used, 0) AS second_chance_used FROM voiceprint_registry WHERE peer_id = ? ORDER BY last_updated DESC LIMIT 1"/>
+                <assign location="RelayServer.temp.sync_credit_params" expr='["RelayServer.db_args.SP_GetCreditScore.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_GetCreditScore"/>
+                    <param name="full_script" expr="::RelayServer.temp.sync_credit_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.sync_credit_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_SyncCredit.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_SyncCredit.Done" target="CreateSP_UpdateCredit"/>
+        </state>
+        <state id="CreateSP_UpdateCredit">
+            <onentry>
+                <assign location="RelayServer.temp.update_credit_sql" expr="UPDATE voiceprint_registry SET credit_score = MIN(100.0, MAX(0.0, CAST(? AS REAL))), last_updated = strftime('%s','now') WHERE peer_id = ?"/>
+                <assign location="RelayServer.temp.update_credit_params" expr='["RelayServer.db_args.SP_UpdateCredit.credit","RelayServer.db_args.SP_UpdateCredit.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_UpdateCredit"/>
+                    <param name="full_script" expr="::RelayServer.temp.update_credit_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.update_credit_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_UpdateCredit.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_UpdateCredit.Done" target="CreateSP_GetCreditEvent"/>
+        </state>
+        <state id="CreateSP_GetCreditEvent">
+            <onentry>
+                <assign location="RelayServer.temp.get_credit_event_sql" expr="SELECT request_id FROM peer_credit_events WHERE peer_id = ? AND request_id = ? LIMIT 1"/>
+                <assign location="RelayServer.temp.get_credit_event_params" expr='["RelayServer.db_args.SP_GetCreditEvent.peer_id","RelayServer.db_args.SP_GetCreditEvent.request_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_GetCreditEvent"/>
+                    <param name="full_script" expr="::RelayServer.temp.get_credit_event_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.get_credit_event_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_GetCreditEvent.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_GetCreditEvent.Done" target="CreateSP_CountPeerBonus"/>
+        </state>
+        <state id="CreateSP_CountPeerBonus">
+            <onentry>
+                <assign location="RelayServer.temp.count_peer_bonus_sql" expr="SELECT COUNT(*) AS cnt FROM peer_credit_events WHERE peer_id = ? AND counterparty_id = ? AND kind = 'bonus' AND credited_at &gt;= CAST(? AS INTEGER)"/>
+                <assign location="RelayServer.temp.count_peer_bonus_params" expr='["RelayServer.db_args.SP_CountPeerBonus.peer_id","RelayServer.db_args.SP_CountPeerBonus.counterparty_id","RelayServer.db_args.SP_CountPeerBonus.since_us"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_CountPeerBonus"/>
+                    <param name="full_script" expr="::RelayServer.temp.count_peer_bonus_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.count_peer_bonus_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_CountPeerBonus.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_CountPeerBonus.Done" target="CreateSP_InsertCreditEvent"/>
+        </state>
+        <state id="CreateSP_InsertCreditEvent">
+            <onentry>
+                <assign location="RelayServer.temp.insert_credit_event_sql" expr="INSERT INTO peer_credit_events (peer_id, counterparty_id, request_id, delta, kind, credited_at) VALUES (?, ?, ?, CAST(? AS REAL), ?, CAST(? AS INTEGER))"/>
+                <assign location="RelayServer.temp.insert_credit_event_params" expr='["RelayServer.db_args.SP_InsertCreditEvent.peer_id","RelayServer.db_args.SP_InsertCreditEvent.counterparty_id","RelayServer.db_args.SP_InsertCreditEvent.request_id","RelayServer.db_args.SP_InsertCreditEvent.delta","RelayServer.db_args.SP_InsertCreditEvent.kind","RelayServer.db_args.SP_InsertCreditEvent.credited_at"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_InsertCreditEvent"/>
+                    <param name="full_script" expr="::RelayServer.temp.insert_credit_event_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.insert_credit_event_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_InsertCreditEvent.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_InsertCreditEvent.Done" target="CreateSP_CountAllBonus"/>
+        </state>
+        <state id="CreateSP_CountAllBonus">
+            <onentry>
+                <assign location="RelayServer.temp.count_all_bonus_sql" expr="SELECT COUNT(*) AS cnt FROM peer_credit_events WHERE peer_id = ? AND kind = 'bonus'"/>
+                <assign location="RelayServer.temp.count_all_bonus_params" expr='["RelayServer.db_args.SP_CountAllBonus.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_CountAllBonus"/>
+                    <param name="full_script" expr="::RelayServer.temp.count_all_bonus_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.count_all_bonus_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_CountAllBonus.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_CountAllBonus.Done" target="CreateSP_GetPubkeyByPeerId"/>
+        </state>
+        <state id="CreateSP_GetPubkeyByPeerId">
+            <onentry>
+                <assign location="RelayServer.temp.get_pubkey_sql" expr="SELECT pubkey FROM voiceprint_registry WHERE peer_id = ? ORDER BY last_updated DESC LIMIT 1"/>
+                <assign location="RelayServer.temp.get_pubkey_params" expr='["RelayServer.db_args.SP_GetPubkeyByPeerId.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_GetPubkeyByPeerId"/>
+                    <param name="full_script" expr="::RelayServer.temp.get_pubkey_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.get_pubkey_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_GetPubkeyByPeerId.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_GetPubkeyByPeerId.Done" target="CreateSP_ApplyCreditDelta"/>
+        </state>
+        <state id="CreateSP_ApplyCreditDelta">
+            <onentry>
+                <assign location="RelayServer.temp.apply_credit_delta_sql" expr="UPDATE voiceprint_registry SET credit_score = MAX(0.0, MIN(100.0, credit_score - (0 - CAST(? AS REAL)))), last_updated = CAST(strftime('%s','now') AS INTEGER) WHERE peer_id = ?"/>
+                <assign location="RelayServer.temp.apply_credit_delta_params" expr='["RelayServer.db_args.SP_ApplyCreditDelta.delta","RelayServer.db_args.SP_ApplyCreditDelta.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_ApplyCreditDelta"/>
+                    <param name="full_script" expr="::RelayServer.temp.apply_credit_delta_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.apply_credit_delta_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_ApplyCreditDelta.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_ApplyCreditDelta.Done" target="CreateSP_ApplySecondChance"/>
+        </state>
+        <state id="CreateSP_ApplySecondChance">
+            <onentry>
+                <assign location="RelayServer.temp.apply_second_chance_sql" expr="UPDATE voiceprint_registry SET credit_score = 20.0, second_chance_used = 1, last_updated = CAST(? AS INTEGER) WHERE peer_id = ? AND COALESCE(second_chance_used, 0) = 0 AND credit_score &gt;= 10.0 AND credit_score &lt; 20.0"/>
+                <assign location="RelayServer.temp.apply_second_chance_params" expr='["RelayServer.db_args.SP_ApplySecondChance.now_sec","RelayServer.db_args.SP_ApplySecondChance.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_ApplySecondChance"/>
+                    <param name="full_script" expr="::RelayServer.temp.apply_second_chance_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.apply_second_chance_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_ApplySecondChance.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_ApplySecondChance.Done" target="CreateSP_SaveOfflineMail"/>
+        </state>
+        <state id="CreateSP_SaveOfflineMail">
+            <onentry>
+                <assign location="RelayServer.temp.save_mail_sql" expr="INSERT OR REPLACE INTO offline_mailboxes (msg_key, target, sender, payload_b64, iv, payload_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))"/>
+                <assign location="RelayServer.temp.save_mail_params" expr='["RelayServer.db_args.SP_SaveOfflineMail.msg_key","RelayServer.db_args.SP_SaveOfflineMail.target","RelayServer.db_args.SP_SaveOfflineMail.sender","RelayServer.db_args.SP_SaveOfflineMail.payload_b64","RelayServer.db_args.SP_SaveOfflineMail.iv","RelayServer.db_args.SP_SaveOfflineMail.payload_type"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_SaveOfflineMail"/>
+                    <param name="full_script" expr="::RelayServer.temp.save_mail_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.save_mail_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_SaveOfflineMail.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_SaveOfflineMail.Done" target="CreateSP_LoadOfflineMailboxes"/>
+        </state>
+        <state id="CreateSP_LoadOfflineMailboxes">
+            <onentry>
+                <assign location="RelayServer.temp.load_mails_sql" expr="SELECT COUNT(*) AS cnt FROM offline_mailboxes WHERE updated_at &gt; strftime('%s','now') - 31536000"/>
+                <assign location="RelayServer.temp.load_mails_params" expr="[]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_LoadOfflineMailboxes"/>
+                    <param name="full_script" expr="::RelayServer.temp.load_mails_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.load_mails_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_LoadOfflineMailboxes.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_LoadOfflineMailboxes.Done" target="CreateSP_LoadOfflineMailByTarget"/>
+        </state>
+        <state id="CreateSP_LoadOfflineMailByTarget">
+            <onentry>
+                <assign location="RelayServer.temp.load_mail_target_sql" expr="SELECT msg_key, target, sender, payload_b64, iv, payload_type, updated_at FROM offline_mailboxes WHERE target = ? AND updated_at &gt; strftime('%s','now') - 31536000"/>
+                <assign location="RelayServer.temp.load_mail_target_params" expr='["RelayServer.db_args.SP_LoadOfflineMailByTarget.target"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_LoadOfflineMailByTarget"/>
+                    <param name="full_script" expr="::RelayServer.temp.load_mail_target_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.load_mail_target_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_LoadOfflineMailByTarget.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_LoadOfflineMailByTarget.Done" target="CreateSP_DeleteOfflineMail"/>
+        </state>
+        <state id="CreateSP_DeleteOfflineMail">
+            <onentry>
+                <assign location="RelayServer.temp.delete_mail_sql" expr="DELETE FROM offline_mailboxes WHERE target = ?"/>
+                <assign location="RelayServer.temp.delete_mail_params" expr='["RelayServer.db_args.SP_DeleteOfflineMail.target"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_DeleteOfflineMail"/>
+                    <param name="full_script" expr="::RelayServer.temp.delete_mail_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.delete_mail_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_DeleteOfflineMail.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_DeleteOfflineMail.Done" target="CreateSP_DeleteExpiredOfflineMails"/>
+        </state>
+        <state id="CreateSP_DeleteExpiredOfflineMails">
+            <onentry>
+                <assign location="RelayServer.temp.delete_expired_sql" expr="DELETE FROM offline_mailboxes WHERE updated_at &lt;= strftime('%s','now') - 31536000"/>
+                <assign location="RelayServer.temp.delete_expired_params" expr="[]"/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_DeleteExpiredOfflineMails"/>
+                    <param name="full_script" expr="::RelayServer.temp.delete_expired_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.delete_expired_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_DeleteExpiredOfflineMails.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_DeleteExpiredOfflineMails.Done" target="CreateSP_GetAuthRecord"/>
+        </state>
+        <!-- Session security SPs (namespace isolated under RelayServer.db_args.<SPName>.*) -->
+        <state id="CreateSP_GetAuthRecord">
+            <onentry>
+                <assign location="RelayServer.temp.auth_record_sql" expr="SELECT pubkey, device_fingerprint, peer_id FROM voiceprint_registry WHERE peer_id = ? ORDER BY last_updated DESC LIMIT 1"/>
+                <assign location="RelayServer.temp.auth_record_params" expr='["RelayServer.db_args.SP_GetAuthRecordByPeerId.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_GetAuthRecordByPeerId"/>
+                    <param name="full_script" expr="::RelayServer.temp.auth_record_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.auth_record_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_GetAuthRecord.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_GetAuthRecord.Done" target="CreateSP_BindDevice"/>
+        </state>
+        <state id="CreateSP_BindDevice">
+            <onentry>
+                <assign location="RelayServer.temp.bind_device_sql" expr="UPDATE voiceprint_registry SET device_fingerprint = ? WHERE peer_id = ? AND (device_fingerprint = '' OR device_fingerprint IS NULL)"/>
+                <assign location="RelayServer.temp.bind_device_params" expr='["RelayServer.db_args.SP_BindDeviceFirstTime.device_id","RelayServer.db_args.SP_BindDeviceFirstTime.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_BindDeviceFirstTime"/>
+                    <param name="full_script" expr="::RelayServer.temp.bind_device_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.bind_device_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_BindDevice.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_BindDevice.Done" target="CreateSP_RebindDevice"/>
+        </state>
+        <state id="CreateSP_RebindDevice">
+            <onentry>
+                <assign location="RelayServer.temp.rebind_device_sql" expr="UPDATE voiceprint_registry SET device_fingerprint = ? WHERE peer_id = ?"/>
+                <assign location="RelayServer.temp.rebind_device_params" expr='["RelayServer.db_args.SP_RebindDeviceByPeerId.device_id","RelayServer.db_args.SP_RebindDeviceByPeerId.peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_RebindDeviceByPeerId"/>
+                    <param name="full_script" expr="::RelayServer.temp.rebind_device_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.rebind_device_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_RebindDevice.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_RebindDevice.Done" target="CreateSP_InsertSessionAudit"/>
+        </state>
+        <state id="CreateSP_InsertSessionAudit">
+            <onentry>
+                <assign location="RelayServer.temp.insert_audit_sql" expr="INSERT INTO peer_session_audit (peer_id, action, device_id, detail, created_at) VALUES (?, ?, ?, ?, strftime('%s','now'))"/>
+                <assign location="RelayServer.temp.insert_audit_params" expr='["RelayServer.db_args.SP_InsertSessionAudit.peer_id","RelayServer.db_args.SP_InsertSessionAudit.action","RelayServer.db_args.SP_InsertSessionAudit.device_id","RelayServer.db_args.SP_InsertSessionAudit.detail"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_InsertSessionAudit"/>
+                    <param name="full_script" expr="::RelayServer.temp.insert_audit_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.insert_audit_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_InsertSessionAudit.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_InsertSessionAudit.Done" target="CreateSP_DeleteOfflineMailByKey"/>
+        </state>
+        <state id="CreateSP_DeleteOfflineMailByKey">
+            <onentry>
+                <assign location="RelayServer.temp.delete_mail_key_sql" expr="DELETE FROM offline_mailboxes WHERE msg_key = ? AND target = ?"/>
+                <assign location="RelayServer.temp.delete_mail_key_params" expr='["RelayServer.db_args.SP_DeleteOfflineMailByKey.msg_key","RelayServer.db_args.SP_DeleteOfflineMailByKey.target"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_DeleteOfflineMailByKey"/>
+                    <param name="full_script" expr="::RelayServer.temp.delete_mail_key_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.delete_mail_key_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_DeleteOfflineMailByKey.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_DeleteOfflineMailByKey.Done" target="CreateSP_InsertPenaltyReceipt"/>
+        </state>
+        <!-- H2 penalty receipt SPs (namespace isolated under RelayServer.db_args.<SPName>.*) -->
+        <state id="CreateSP_InsertPenaltyReceipt">
+            <onentry>
+                <assign location="RelayServer.temp.penalty_insert_sql" expr="INSERT INTO peer_penalty_receipts (issuer_peer_id, subject_peer_id, request_id, reason, evidence_hash, occurred_at_ms, signature, created_at) VALUES (?, ?, ?, ?, ?, CAST(? AS INTEGER), ?, CAST(? AS INTEGER))"/>
+                <assign location="RelayServer.temp.penalty_insert_params" expr='["RelayServer.db_args.SP_InsertPenaltyReceipt.issuer_peer_id","RelayServer.db_args.SP_InsertPenaltyReceipt.subject_peer_id","RelayServer.db_args.SP_InsertPenaltyReceipt.request_id","RelayServer.db_args.SP_InsertPenaltyReceipt.reason","RelayServer.db_args.SP_InsertPenaltyReceipt.evidence_hash","RelayServer.db_args.SP_InsertPenaltyReceipt.occurred_at_ms","RelayServer.db_args.SP_InsertPenaltyReceipt.signature","RelayServer.db_args.SP_InsertPenaltyReceipt.created_at"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_InsertPenaltyReceipt"/>
+                    <param name="full_script" expr="::RelayServer.temp.penalty_insert_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.penalty_insert_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_InsertPenaltyReceipt.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_InsertPenaltyReceipt.Done" target="CreateSP_GetPenaltyReceipt"/>
+        </state>
+        <state id="CreateSP_GetPenaltyReceipt">
+            <onentry>
+                <assign location="RelayServer.temp.penalty_get_sql" expr="SELECT issuer_peer_id FROM peer_penalty_receipts WHERE issuer_peer_id = ? AND request_id = ? AND reason = ? LIMIT 1"/>
+                <assign location="RelayServer.temp.penalty_get_params" expr='["RelayServer.db_args.SP_GetPenaltyReceipt.issuer_peer_id","RelayServer.db_args.SP_GetPenaltyReceipt.request_id","RelayServer.db_args.SP_GetPenaltyReceipt.reason"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_GetPenaltyReceipt"/>
+                    <param name="full_script" expr="::RelayServer.temp.penalty_get_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.penalty_get_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_GetPenaltyReceipt.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_GetPenaltyReceipt.Done" target="CreateSP_CountPenaltyByIssuer"/>
+        </state>
+        <state id="CreateSP_CountPenaltyByIssuer">
+            <onentry>
+                <assign location="RelayServer.temp.penalty_count_sql" expr="SELECT COUNT(*) AS cnt FROM peer_penalty_receipts WHERE issuer_peer_id = ? AND created_at &gt;= CAST(? AS INTEGER)"/>
+                <assign location="RelayServer.temp.penalty_count_params" expr='["RelayServer.db_args.SP_CountPenaltyByIssuer.issuer_peer_id","RelayServer.db_args.SP_CountPenaltyByIssuer.since_sec"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_CountPenaltyByIssuer"/>
+                    <param name="full_script" expr="::RelayServer.temp.penalty_count_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.penalty_count_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_CountPenaltyByIssuer.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_CountPenaltyByIssuer.Done" target="CreateSP_LoadPenaltyReceipts"/>
+        </state>
+        <state id="CreateSP_LoadPenaltyReceipts">
+            <onentry>
+                <assign location="RelayServer.temp.penalty_load_sql" expr="SELECT pr.issuer_peer_id, pr.subject_peer_id, pr.request_id, pr.reason, pr.evidence_hash, pr.occurred_at_ms, pr.signature, CASE WHEN rb.request_id IS NOT NULL THEN 1 ELSE 0 END AS rebutted FROM peer_penalty_receipts pr LEFT JOIN peer_penalty_rebuttals rb ON rb.request_id = pr.request_id AND rb.subject_peer_id = pr.subject_peer_id AND rb.issuer_peer_id = pr.issuer_peer_id WHERE pr.subject_peer_id = ? ORDER BY pr.occurred_at_ms DESC"/>
+                <assign location="RelayServer.temp.penalty_load_params" expr='["RelayServer.db_args.SP_LoadPenaltyReceipts.subject_peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_LoadPenaltyReceipts"/>
+                    <param name="full_script" expr="::RelayServer.temp.penalty_load_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.penalty_load_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_LoadPenaltyReceipts.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_LoadPenaltyReceipts.Done" target="CreateSP_InsertPenaltyRebuttal"/>
+        </state>
+        <state id="CreateSP_InsertPenaltyRebuttal">
+            <onentry>
+                <assign location="RelayServer.temp.penalty_rebuttal_sql" expr="INSERT OR IGNORE INTO peer_penalty_rebuttals (request_id, subject_peer_id, issuer_peer_id) VALUES (?, ?, ?)"/>
+                <assign location="RelayServer.temp.penalty_rebuttal_params" expr='["RelayServer.db_args.SP_InsertPenaltyRebuttal.request_id","RelayServer.db_args.SP_InsertPenaltyRebuttal.subject_peer_id","RelayServer.db_args.SP_InsertPenaltyRebuttal.issuer_peer_id"]'/>
+                <send event="Storage.CreateStoredProc">
+                    <param name="name" expr="SP_InsertPenaltyRebuttal"/>
+                    <param name="full_script" expr="::RelayServer.temp.penalty_rebuttal_sql"/>
+                    <param name="param_list" expr="::RelayServer.temp.penalty_rebuttal_params"/>
+                    <param name="done_message" expr="Storage.CreateSP_InsertPenaltyRebuttal.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.CreateSP_InsertPenaltyRebuttal.Done" target="RestoreOfflineMailboxes"/>
+        </state>
+        <state id="RestoreOfflineMailboxes">
+            <onentry>
+                <log label="OfflineMailbox" expr="RestoreOfflineMailboxes onentry"/>
+                <!-- Purge mail older than the 365-day TTL before reporting the mailbox count. -->
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_DeleteExpiredOfflineMails"/>
+                    <param name="target" expr="RelayServer.db_result.SP_DeleteExpiredOfflineMails"/>
+                    <param name="done_message" expr="Storage.DeleteExpiredOfflineMails.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.DeleteExpiredOfflineMails.Done" target="RestoreOfflineMailboxesCount"/>
+        </state>
+        <state id="RestoreOfflineMailboxesCount">
+            <onentry>
+                <!-- Count-only query: mail stays in SQLite and is loaded per target on RegisterClient. -->
+                <send event="Storage.CallStoredProc">
+                    <param name="spName" expr="SP_LoadOfflineMailboxes"/>
+                    <param name="target" expr="RelayServer.db_result.SP_LoadOfflineMailboxes"/>
+                    <param name="done_message" expr="Storage.RestoreOfflineMailboxes.Done"/>
+                </send>
+            </onentry>
+            <transition type="external" event="Storage.RestoreOfflineMailboxes.Done" target="TCPsocket_Server">
+                <log label="OfflineMailbox" expr="Restored offline mailboxes: ::RelayServer.db_result.SP_LoadOfflineMailboxes[0][cnt]"/>
+            </transition>
+        </state>
+
+        <state id="TCPsocket_Server">
+                <qt:editorinfo scenegeometry="763.09;112.47;550.18;66.15;232.91;105.33" geometry="822.82;-44.96;-212.91;-46.32;232.91;105.33"/>
+                <invoke src="../lib/TCPsocket/TCPsocketServer.scxml" id="TCPsocket" autoforward="true"/>
+                <onentry>
+                    <send event="App.StartServer"/>
+                    <if cond="::RelayServer.push_sweep_armed != true">
+                        <assign location="RelayServer.push_sweep_armed" expr="true"/>
+                        <send event="Timer.Set">
+                            <param name="id" expr="PushSweep"/>
+                            <param name="interval" expr="60000"/>
+                            <param name="period" expr="true"/>
+                        </send>
+                    </if>
+                    <if cond="::RelayServer.monitor_armed != true">
+                        <assign location="RelayServer.monitor_armed" expr="true"/>
+                        <send event="Timer.Set">
+                            <param name="id" expr="PeerMonitor"/>
+                            <param name="interval" expr="60000"/>
+                            <param name="period" expr="true"/>
+                        </send>
+                    </if>
+                </onentry>
+                <transition type="internal" event="App.StartServer">
+                    <log label="App.StartServer" expr="[::Bio.Cell.uuid] TCPsocket.Start"/>
+                    <send event="TCPsocket.Start">
+                        <param name="port" expr="8161"/>
+                    </send>
+                </transition>
+                <transition type="internal" event="TCPsocket.NewConnection">
+                    <assign location="Bio.Cell.Division.filename" expr="./RelayServer_service.scxml"/>
+                    <raise event="Bio.Cell.Division"/>
+                </transition>
+                <!-- R1: Client Registration — child reports peer_id → child_uuid mapping -->
+                <transition type="internal" event="Relay.RegisterClient">
+                    <if cond="'::RelayServer.clients[::Relay.RegisterClient.peer_id]' = ''">
+                        <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id]" expr="{}"/>
+                        <assign location="RelayServer.clients_keys[]" expr="::Relay.RegisterClient.peer_id"/>
+                    </if>
+                    <!-- Capture the previous session before overwriting target_uuid.
+                         Only a fully registered row carries peer_id/target_uuid/device_id;
+                         read them only then, otherwise default to empty strings. -->
+                    <assign location="RelayServer.temp.old_uuid" expr="''"/>
+                    <assign location="RelayServer.temp.old_device" expr="''"/>
+                    <if cond="'::RelayServer.clients[::Relay.RegisterClient.peer_id][peer_id]' != ''">
+                        <assign location="RelayServer.temp.old_uuid" expr="::RelayServer.clients[::Relay.RegisterClient.peer_id][target_uuid]"/>
+                        <assign location="RelayServer.temp.old_device" expr="::RelayServer.clients[::Relay.RegisterClient.peer_id][device_id]"/>
+                    </if>
+                    <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][peer_id]" expr="::Relay.RegisterClient.peer_id"/>
+                    <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][target_uuid]" expr="::Relay.RegisterClient.child_uuid"/>
+                    <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][device_id]" expr="::Relay.RegisterClient.device_id"/>
+                    <!-- Audit row first (namespace-isolated clear); the kick detail is
+                         composed inline in this same macrostep, nothing is staged
+                         across the async SP callback -->
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.*"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.peer_id" expr="::Relay.RegisterClient.peer_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.action" expr="'LOGIN'"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.device_id" expr="::Relay.RegisterClient.device_id"/>
+                    <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr=""/>
+                    <!-- Same-device reconnect: kick the replaced line -->
+                    <if cond="'::RelayServer.temp.old_uuid' != '' &amp;&amp; '::RelayServer.temp.old_uuid' != '::Relay.RegisterClient.child_uuid' &amp;&amp; ('::RelayServer.temp.old_device' == '' || '::RelayServer.temp.old_device' == '::Relay.RegisterClient.device_id')">
+                        <assign location="Relay.KickSession.reason" expr="RECONNECT_REPLACED"/>
+                        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.KickSession", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.KickSession'"/>
+                        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.temp.old_uuid"/>
+                        <send event="Bio.Cell.ForwardEvent"/>
+                        <assign location="RelayServer.db_args.SP_InsertSessionAudit.detail" expr="RECONNECT_REPLACED"/>
+                    </if>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_InsertSessionAudit"/>
+                        <param name="target" expr="RelayServer.db_result.SP_InsertSessionAudit"/>
+                        <param name="done_message" expr="Storage.InsertAudit.Done"/>
+                    </send>
+                    <!-- Heartbeat freshness: 9 ticks x 60s = 540s = 3x keepalive interval (180s) -->
+                    <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][heartbeat_countdown]" expr="9"/>
+                    <!-- Persist client language for future per-client announcement pushes -->
+                    <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][language]" expr="::Relay.RegisterClient.language"/>
+                    <!-- Restore offline ghost snapshot on reconnect (pricing data preserved during disconnect) -->
+                    <if cond="'::RelayServer.driver_snapshots[::Relay.RegisterClient.peer_id]' != ''">
+                        <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][*]" expr="::RelayServer.driver_snapshots[::Relay.RegisterClient.peer_id][*]"/>
+                        <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][offline]" expr="false"/>
+                        <!-- Snapshot restore must not resurrect the stale child uuid -->
+                        <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][target_uuid]" expr="::Relay.RegisterClient.child_uuid"/>
+                        <assign location="RelayServer.clients[::Relay.RegisterClient.peer_id][heartbeat_countdown]" expr="9"/>
+                        <assign location="RelayServer.driver_snapshots[::Relay.RegisterClient.peer_id]"/>
+                        <log label="GhostSnapshot" expr="Restored driver snapshot for ::Relay.RegisterClient.peer_id on KeepAlive"/>
+                    </if>
+                    <!-- Forward announcement if language is set and Language.json has text for this language -->
+                    <if cond="::Relay.RegisterClient.language != ''">
+                        <if cond="::RelayServer.Language[::Relay.RegisterClient.language][announcement][].length > 0">
+                            <assign location="Relay.Announcement.texts" expr="::RelayServer.Language[::Relay.RegisterClient.language][announcement]"/>
+                        </if>
+                        <if cond="::Relay.Announcement.texts[].length == 0">
+                            <assign location="Relay.Announcement.texts" expr="::RelayServer.Language[en-US][announcement]"/>
+                        </if>
+                        <if cond="::Relay.Announcement.texts[].length > 0">
+                            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.Announcement", "target_model_name": "Relay.S2C.PlaintextBroadcast.payload"})</script>
+                            <assign location="Relay.S2C.PlaintextBroadcast.inner_type" expr="'Relay.Announcement'"/>
+                            <assign location="Relay.S2C.PlaintextBroadcast.sender" expr="'RelayServer'"/>
+                            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.PlaintextBroadcast", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.PlaintextBroadcast'"/>
+                            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.RegisterClient.child_uuid"/>
+                            <send event="Bio.Cell.ForwardEvent"/>
+                        </if>
+                    </if>
+                    <!-- Flush persisted offline mail by target; SQLite keeps every payload_type -->
+                    <assign location="RelayServer.db_args.SP_LoadOfflineMailByTarget.target" expr="::Relay.RegisterClient.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_LoadOfflineMailByTarget"/>
+                        <param name="target" expr="RelayServer.db_result.SP_LoadOfflineMailByTarget"/>
+                        <param name="done_message" expr="Storage.FlushOfflineMail.Done"/>
+                    </send>
+                    <log label="R1" expr="Register: ::Relay.RegisterClient.peer_id -> ::Relay.RegisterClient.child_uuid"/>
+                </transition>
+                <!-- LOGIN audit completion (log only; the SESSION_KICKED row is
+                     written by the kicked connection's own service cell) -->
+                <transition type="internal" event="Storage.InsertAudit.Done">
+                    <log label="SessionAudit" expr="[RelayServer] LOGIN audit written peer=::RelayServer.db_args.SP_InsertSessionAudit.peer_id detail=::RelayServer.db_args.SP_InsertSessionAudit.detail"/>
+                </transition>
+                <!-- Recovery rebind: kick the old device session of this peer -->
+                <transition type="internal" event="Relay.KickPeerById">
+                    <if cond="'::RelayServer.clients[::Relay.KickPeerById.peer_id][target_uuid]' != ''">
+                        <assign location="Relay.KickSession.reason" expr="::Relay.KickPeerById.reason"/>
+                        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.KickSession", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.KickSession'"/>
+                        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.clients[::Relay.KickPeerById.peer_id][target_uuid]"/>
+                        <send event="Bio.Cell.ForwardEvent"/>
+                        <log label="SessionKick" expr="[RelayServer] KickPeerById peer=::Relay.KickPeerById.peer_id reason=::Relay.KickPeerById.reason"/>
+                    </if>
+                </transition>
+                <!-- Client ACKed one offline mailbox row: delete exactly that row -->
+                <transition type="internal" event="Relay.AckOfflineMail">
+                    <assign location="RelayServer.db_args.SP_DeleteOfflineMailByKey.*"/>
+                    <assign location="RelayServer.db_args.SP_DeleteOfflineMailByKey.msg_key" expr="::Relay.AckOfflineMail.msg_key"/>
+                    <assign location="RelayServer.db_args.SP_DeleteOfflineMailByKey.target" expr="::Relay.AckOfflineMail.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_DeleteOfflineMailByKey"/>
+                        <param name="target" expr="RelayServer.db_result.SP_DeleteOfflineMailByKey"/>
+                        <param name="done_message" expr="Storage.DeleteOfflineMailByKey.Done"/>
+                    </send>
+                </transition>
+                <transition type="internal" event="Storage.DeleteOfflineMailByKey.Done">
+                    <log label="OfflineMailbox" expr="[RelayServer] ACK deleted msg_key=::RelayServer.db_args.SP_DeleteOfflineMailByKey.msg_key peer=::RelayServer.db_args.SP_DeleteOfflineMailByKey.target"/>
+                </transition>
+                <!-- Guest/test identity TOFU (first-seen locking): no DB registry row exists,
+                     so the singleton pins pubkey+device on first sight and rejects later drift -->
+                <transition type="internal" event="Relay.TOFUCheck">
+                    <assign location="Relay.TOFUResult.peer_id" expr="::Relay.TOFUCheck.peer_id"/>
+                    <assign location="Relay.TOFUResult.child_uuid" expr="::Relay.TOFUCheck.child_uuid"/>
+                    <if cond="'::RelayServer.ephemeral_pubkeys[::Relay.TOFUCheck.peer_id]' == ''">
+                        <assign location="RelayServer.ephemeral_pubkeys[::Relay.TOFUCheck.peer_id]" expr="::Relay.TOFUCheck.pubkey"/>
+                        <assign location="RelayServer.ephemeral_devices[::Relay.TOFUCheck.peer_id]" expr="::Relay.TOFUCheck.device_id"/>
+                        <assign location="Relay.TOFUResult.allowed" expr="true"/>
+                    <elseif cond="'::RelayServer.ephemeral_pubkeys[::Relay.TOFUCheck.peer_id]' == '::Relay.TOFUCheck.pubkey' &amp;&amp; '::RelayServer.ephemeral_devices[::Relay.TOFUCheck.peer_id]' == '::Relay.TOFUCheck.device_id'"/>
+                        <assign location="Relay.TOFUResult.allowed" expr="true"/>
+                    <else/>
+                        <assign location="Relay.TOFUResult.allowed" expr="false"/>
+                    </if>
+                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.TOFUResult", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                    <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.TOFUResult'"/>
+                    <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.TOFUCheck.child_uuid"/>
+                    <send event="Bio.Cell.ForwardEvent"/>
+                </transition>
+                <!-- Offline mailbox flush: send every stored row straight to the browser as Relay.S2C.CiphertextForward -->
+                <transition type="internal" event="Storage.FlushOfflineMail.Done">
+                    <foreach array="RelayServer.db_result.SP_LoadOfflineMailByTarget" item="Temp.om" index="Temp.omi">
+                        <if cond="'::Temp.om[target]' != ''">
+                            <assign location="Temp.om_b64" expr="::Temp.om[payload_b64]"/>
+                            <script>Converter.Pull({"type": "BASE64", "model_list": [{"src": "Temp.om_b64", "target": "Temp.om_payload"}]})</script>
+                            <assign location="Relay.S2C.CiphertextForward.sender" expr="::Temp.om[sender]"/>
+                            <assign location="Relay.S2C.CiphertextForward.target" expr="::Temp.om[target]"/>
+                            <assign location="Relay.S2C.CiphertextForward.payload" expr="::Temp.om_payload"/>
+                            <assign location="Relay.S2C.CiphertextForward.iv" expr="::Temp.om[iv]"/>
+                            <!-- Mailbox row survives until the client ACKs this key -->
+                            <assign location="Relay.S2C.CiphertextForward.offline_msg_key" expr="::Temp.om[msg_key]"/>
+                            <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.CiphertextForward", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                            <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.CiphertextForward'"/>
+                            <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.clients[::Temp.om[target]][target_uuid]"/>
+                            <send event="Bio.Cell.ForwardEvent"/>
+                            <log label="OfflineMailbox" expr="Flushed offline msg to ::Temp.om[target] type=::Temp.om[payload_type] key=::Temp.om[msg_key] (awaiting ACK)"/>
+                        </if>
+                    </foreach>
+                </transition>
+
+                <!-- SyncCredit: return credit_score to client -->
+                <transition type="internal" event="Relay.SyncCredit">
+                    <assign location="RelayServer.db_args.SP_GetCreditScore.peer_id" expr="::Relay.SyncCredit.peer_id"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_GetCreditScore"/>
+                        <param name="target" expr="RelayServer.db_result.SP_GetCreditScore"/>
+                        <param name="done_message" expr="Storage.SyncCredit.Done"/>
+                    </send>
+                </transition>
+                <transition type="internal" event="Storage.SyncCredit.Done">
+                    <if cond="::RelayServer.db_result.SP_GetCreditScore[].length ＞ 0">
+                        <assign location="Relay.S2C.SyncCredit.credit_score" expr="::RelayServer.db_result.SP_GetCreditScore[0][credit_score]"/>
+                        <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.SyncCredit'"/>
+                        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.clients[::Relay.SyncCredit.peer_id][target_uuid]"/>
+                        <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.SyncCredit", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                        <send event="Bio.Cell.ForwardEvent"/>
+                    <else/>
+                        <log label="WARNING" expr="[SyncCredit] no voiceprint_registry row, relay sync incomplete; peer_id=::RelayServer.db_args.SP_GetCreditScore.peer_id"/>
+                    </if>
+                </transition>
+                <transition type="internal" event="Relay.RegisterPendingQuery">
+                    <if cond="'::RelayServer.pending_passengers[::Relay.RegisterPendingQuery.peer_id][child_uuid]' = ''">
+                        <assign location="RelayServer.pending_keys[]" expr="::Relay.RegisterPendingQuery.peer_id"/>
+                    </if>
+                    <assign location="RelayServer.pending_passengers[::Relay.RegisterPendingQuery.peer_id][child_uuid]" expr="::Relay.RegisterPendingQuery.child_uuid"/>
+                    <assign location="RelayServer.pending_passengers[::Relay.RegisterPendingQuery.peer_id][countdown]" expr="5"/>
+                    <log label="PendingQuery" expr="Passenger ::Relay.RegisterPendingQuery.peer_id registered for active bid pushes (ttl ~5min)"/>
+                </transition>
+                <!-- StoreActiveOrder: child service cell notifies singleton to persist
+                     a Ride.RideRequest so reconnecting drivers can fetch pending orders. -->
+                <transition type="internal" event="Relay.StoreActiveOrder">
+                    <assign location="Temp.new_order" expr="{}"/>
+                    <assign location="Temp.new_order[inner_type]" expr="::Relay.StoreActiveOrder.inner_type"/>
+                    <assign location="Temp.new_order[sender]" expr="::Relay.StoreActiveOrder.sender"/>
+                    <assign location="Temp.new_order[passenger_lat]" expr="0"/>
+                    <assign location="Temp.new_order[passenger_lng]" expr="0"/>
+                    <if cond="'::Relay.StoreActiveOrder.inner_type' == 'Ride.RideRequest'">
+                        <script>Bio.Chromosome.DecomposeMessage({"payload": "::Relay.StoreActiveOrder.payload", "message_name": "Ride.RideRequest"})</script>
+                        <assign location="Temp.new_order[request_id]" expr="::Ride.RideRequest.request_id"/>
+                        <assign location="Temp.new_order[sender_id]" expr="::Ride.RideRequest.sender_id"/>
+                        <assign location="Temp.new_order[from_address]" expr="::Ride.RideRequest.from_address"/>
+                        <assign location="Temp.new_order[to_address]" expr="::Ride.RideRequest.to_address"/>
+                        <assign location="Temp.new_order[passenger_lat]" expr="::Ride.RideRequest.from_coords[latitude]"/>
+                        <assign location="Temp.new_order[passenger_lng]" expr="::Ride.RideRequest.from_coords[longitude]"/>
+                        <assign location="Temp.new_order[to_lat]" expr="::Ride.RideRequest.to_coords[latitude]"/>
+                        <assign location="Temp.new_order[to_lng]" expr="::Ride.RideRequest.to_coords[longitude]"/>
+                        <assign location="Temp.new_order[distance]" expr="::Ride.RideRequest.distance"/>
+                        <assign location="Temp.new_order[remark]" expr="::Ride.RideRequest.remark"/>
+                        <assign location="Temp.new_order[passenger_credit]" expr="::Ride.RideRequest.passenger_credit"/>
+                        <assign location="Temp.new_order[merkle_root]" expr="::Ride.RideRequest.merkle_root"/>
+                        <assign location="Temp.new_order[timestamp]" expr="::Ride.RideRequest.timestamp"/>
+                        <!-- 5-minute TTL via countdown ticks (matches pending_passengers / ghost snapshot pattern) -->
+                        <assign location="Temp.new_order[countdown]" expr="5"/>
+                    </if>
+                    <!-- One active order per sender: a new order from the same
+                         sender replaces all of its previous entries. -->
+                    <assign location="Temp.new_active_orders" expr="[]"/>
+                    <foreach array="RelayServer.active_orders" item="Temp.existing" index="Temp.eidx">
+                        <if cond="'::Temp.existing[sender]' != '::Relay.StoreActiveOrder.sender'">
+                            <assign location="Temp.new_active_orders[][*]" expr="::Temp.existing[*]"/>
+                        </if>
+                    </foreach>
+                    <assign location="Temp.new_active_orders[]" expr="::Temp.new_order"/>
+                    <assign location="RelayServer.active_orders" expr="::Temp.new_active_orders"/>
+                    <log label="StoreActiveOrder" expr="Stored  ::Relay.StoreActiveOrder.inner_type  from  ::Relay.StoreActiveOrder.sender  lat= ::Temp.new_order[passenger_lat]  lng= ::Temp.new_order[passenger_lng]  total= ::RelayServer.active_orders[].length"/>
+                </transition>
+                <!-- RemoveActiveOrder: child service cell notifies singleton to remove
+                     an active order when cancelled (Ride.RideCancel) or taken (Ride.RideTaken) -->
+                <transition type="internal" event="Relay.RemoveActiveOrder">
+                    <log label="RemoveActiveOrder" expr="Removing active order request_id= ::Relay.RemoveActiveOrder.request_id  sender= ::Relay.RemoveActiveOrder.sender  current_total= ::RelayServer.active_orders[].length"/>
+                    <assign location="Temp.rem_orders" expr="[]"/>
+                    <foreach array="RelayServer.active_orders" item="Temp.ro" index="Temp.roidx">
+                        <assign location="Temp.match" expr="false"/>
+                        <if cond="'::Relay.RemoveActiveOrder.request_id' != '' &amp;&amp; '::Temp.ro[request_id]' == '::Relay.RemoveActiveOrder.request_id'">
+                            <assign location="Temp.match" expr="true"/>
+                        </if>
+                        <if cond="'::Relay.RemoveActiveOrder.request_id' == '' &amp;&amp; '::Relay.RemoveActiveOrder.sender' != '' &amp;&amp; '::Temp.ro[sender]' == '::Relay.RemoveActiveOrder.sender'">
+                            <assign location="Temp.match" expr="true"/>
+                        </if>
+                        <if cond="::Temp.match != true">
+                            <assign location="Temp.ro_copy" expr="{}"/>
+                            <assign location="Temp.ro_copy[*]" expr="::Temp.ro[*]"/>
+                            <assign location="Temp.rem_orders[]" expr="::Temp.ro_copy"/>
+                        </if>
+                    </foreach>
+                    <assign location="RelayServer.active_orders" expr="::Temp.rem_orders"/>
+                    <assign location="RelayServer.pending_passengers[::Relay.RemoveActiveOrder.sender]"/>
+                    <log label="RemoveActiveOrder" expr="Active orders remaining:  ::RelayServer.active_orders[].length"/>
+                </transition>
+                <!-- StoreOfflineMessage: persist critical P2P message for offline target (365-day TTL, SQLite-only) -->
+                <transition type="internal" event="Relay.StoreOfflineMessage">
+                    <assign location="Temp.om_target" expr="::Relay.StoreOfflineMessage.target"/>
+                    <log label="OfflineMailbox" expr="Stored offline msg for ::Temp.om_target type=::Relay.StoreOfflineMessage.payload_type"/>
+                    <!-- Persist the mailbox so Relay restarts do not lose the message -->
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.msg_key" expr="::Temp.om_target::('|')::Relay.StoreOfflineMessage.payload_type"/>
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.target" expr="::Temp.om_target"/>
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.sender" expr="::Relay.StoreOfflineMessage.sender"/>
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.payload_b64" expr="::Relay.StoreOfflineMessage.payload_b64"/>
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.iv" expr="::Relay.StoreOfflineMessage.iv"/>
+                    <assign location="RelayServer.db_args.SP_SaveOfflineMail.payload_type" expr="::Relay.StoreOfflineMessage.payload_type"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_SaveOfflineMail"/>
+                        <param name="target" expr="RelayServer.db_result.SP_SaveOfflineMail"/>
+                        <param name="done_message" expr="Storage.SaveOfflineMail.Done"/>
+                    </send>
+                    <if cond="'::RelayServer.push_tokens[::Temp.om_target]' != '' &amp;&amp; ::RelayServer.push_tokens[::Temp.om_target][offline] != false &amp;&amp; ::Relay.StoreOfflineMessage.payload_type == 'Ride.RideFinishRequest'">
+                        <assign location="Temp.push_lang" expr="::RelayServer.push_tokens[::Temp.om_target][language]"/>
+                        <if cond="'::RelayServer.Language[::Temp.push_lang][push_finish]' = ''">
+                            <assign location="Temp.push_lang" expr="'en-US'"/>
+                        </if>
+                        <assign location="Temp.push_title" expr="::RelayServer.Language[::Temp.push_lang][push_finish][title]"/>
+                        <assign location="Temp.push_body" expr="::RelayServer.Language[::Temp.push_lang][push_finish][body]"/>
+                        <assign location="Temp.apns_mock" expr="false"/>
+                        <if cond="'::RelayServer.Private.const' != ''">
+                            <if cond="::RelayServer.Private.const[APNS_MOCK] == true">
+                                <assign location="Temp.apns_mock" expr="true"/>
+                            </if>
+                        </if>
+                        <if cond="::Temp.apns_mock == true">
+                            <log label="APNsMock" expr="peer=::Temp.om_target title=::Temp.push_title"/>
+                            <else/>
+                            <send event="APNsPush.Send">
+                                <param name="token" expr="::RelayServer.push_tokens[::Temp.om_target][token]"/>
+                                <param name="peerId" expr="::Temp.om_target"/>
+                                <param name="title" expr="::Temp.push_title"/>
+                                <param name="content" expr="::Temp.push_body"/>
+                                <param name="keyId" expr="::RelayServer.Global.const[apns_key_id]"/>
+                                <param name="teamId" expr="::RelayServer.Global.const[apns_team_id]"/>
+                                <param name="topic" expr="::RelayServer.Global.const[apns_topic]"/>
+                                <param name="p8path" expr="::RelayServer.Global.const[apns_p8_path]"/>
+                            </send>
+                        </if>
+                    </if>
+                </transition>
+                <!-- GetActiveOrders: driver (re)connects and requests pending orders within radar range -->
+                <transition type="internal" event="Relay.GetActiveOrders" cond="'::RelayServer.clients[::Relay.GetActiveOrders.peer_id][target_uuid]' != '' &amp;&amp; (::RelayServer.clients[::Relay.GetActiveOrders.peer_id][is_driver] == true || '::RelayServer.clients[::Relay.GetActiveOrders.peer_id][is_driver]' == '')">
+                    <log label="GetActiveOrders" expr="Driver  ::Relay.GetActiveOrders.peer_id  requested pending orders"/>
+                    <assign location="Temp.driver_lat" expr="::Relay.GetActiveOrders.latitude"/>
+                    <assign location="Temp.driver_lng" expr="::Relay.GetActiveOrders.longitude"/>
+                    <assign location="Temp.driver_radar" expr="::Relay.GetActiveOrders.radar_range"/>
+                    <assign location="Temp.driver_peer" expr="::Relay.GetActiveOrders.peer_id"/>
+                    <if cond="::Temp.driver_radar &lt;= 0">
+                        <assign location="Temp.driver_radar" expr="50"/>
+                    </if>
+                    <assign location="Temp.lat_rad" expr="::Temp.driver_lat * 0.01745329"/>
+                    <assign location="Temp.lat_rad_sq" expr="::Temp.lat_rad * ::Temp.lat_rad"/>
+                    <assign location="Temp.cos_lat" expr="1 - (::Temp.lat_rad_sq / 2) + (::Temp.lat_rad_sq * ::Temp.lat_rad_sq / 24)"/>
+                    <assign location="Temp.matching" expr="[]"/>
+                    <foreach array="RelayServer.active_orders" item="Temp.order" index="Temp.oidx">
+                        <!-- Skip the passenger's own request -->
+                        <if cond="'::Temp.order[sender]' != '::Temp.driver_peer'">
+                            <!-- Read pre-decoded passenger coords -->
+                            <assign location="Temp.passenger_lat" expr="::Temp.order[passenger_lat]"/>
+                            <assign location="Temp.passenger_lng" expr="::Temp.order[passenger_lng]"/>
+                            <if cond="::Temp.passenger_lat != 0">
+                                <!-- Bounding box LBS filter -->
+                                <if cond="(::Temp.passenger_lat - ::Temp.driver_lat) * 111 &lt; (::Temp.driver_radar * 2)">
+                                <if cond="(::Temp.driver_lat - ::Temp.passenger_lat) * 111 &lt; (::Temp.driver_radar * 2)">
+                                <if cond="(::Temp.passenger_lng - ::Temp.driver_lng) * ::Temp.cos_lat * 111 &lt; (::Temp.driver_radar * 2)">
+                                <if cond="(::Temp.driver_lng - ::Temp.passenger_lng) * ::Temp.cos_lat * 111 &lt; (::Temp.driver_radar * 2)">
+                                    <!-- Match: compose Ride.RideRequest payload and push to driver -->
+                                    <assign location="Ride.RideRequest.request_id" expr="::Temp.order[request_id]"/>
+                                    <assign location="Ride.RideRequest.sender_id" expr="::Temp.order[sender_id]"/>
+                                    <assign location="Ride.RideRequest.from_address" expr="::Temp.order[from_address]"/>
+                                    <assign location="Ride.RideRequest.to_address" expr="::Temp.order[to_address]"/>
+                                    <assign location="Ride.RideRequest.from_coords" expr="{&quot;latitude&quot;: ::Temp.order[passenger_lat], &quot;longitude&quot;: ::Temp.order[passenger_lng]}"/>
+                                    <assign location="Ride.RideRequest.to_coords" expr="{&quot;latitude&quot;: ::Temp.order[to_lat], &quot;longitude&quot;: ::Temp.order[to_lng]}"/>
+                                    <assign location="Ride.RideRequest.distance" expr="::Temp.order[distance]"/>
+                                    <assign location="Ride.RideRequest.remark" expr="::Temp.order[remark]"/>
+                                    <assign location="Ride.RideRequest.passenger_credit" expr="::Temp.order[passenger_credit]"/>
+                                    <assign location="Ride.RideRequest.merkle_root" expr="::Temp.order[merkle_root]"/>
+                                    <assign location="Ride.RideRequest.timestamp" expr="::Temp.order[timestamp]"/>
+                                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RideRequest", "target_model_name": "Relay.S2C.PlaintextBroadcast.payload"})</script>
+                                    <assign location="Relay.S2C.PlaintextBroadcast.inner_type" expr="'Ride.RideRequest'"/>
+                                    <assign location="Relay.S2C.PlaintextBroadcast.sender" expr="::Temp.order[sender]"/>
+                                    <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.PlaintextBroadcast", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                                    <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.PlaintextBroadcast'"/>
+                                    <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.clients[::Temp.driver_peer][target_uuid]"/>
+                                    <send event="Bio.Cell.ForwardEvent"/>
+                                    <log label="GetActiveOrders" expr="Pushed pending order  ::Temp.order[sender]  to driver  ::Temp.driver_peer  target_uuid= ::RelayServer.clients[::Temp.driver_peer][target_uuid]"/>
+                                </if>
+                                </if>
+                                </if>
+                                </if>
+                            </if>
+                        </if>
+                    </foreach>
+                    <log label="GetActiveOrders" expr="Driver  ::Temp.driver_peer  requested pending orders done"/>
+                </transition>
+                <!-- Push sweep: 240 ticks x 60s = 4h retention per product_spec §8.6 -->
+                 <!-- Push sweep: 240 ticks x 60s = 4h retention per product_spec §8.6.
+                      Two-phase (collect-then-apply): writes go to Temp.sweep_new
+                      first, applied to push_tokens in a second loop.
+                      Countdowns are numbers, not strings; keys are peer_ids. -->
+                 <transition type="internal" event="Timer.Timeout.PushSweep">
+                     <log label="PushSweep" expr="sweep tick, tokens=::RelayServer.push_tokens[].length"/>
+                     <assign location="Temp.sweep_new" expr="{}"/>
+                     <foreach array="RelayServer.push_tokens" item="Temp.pt" index="Temp.ptidx">
+                         <if cond="'::Temp.pt[peer_id]' == ''">
+                             <assign location="Temp.sweep_new[::Temp.ptidx]" expr="::Temp.pt[countdown]"/>
+                             <else/>
+                             <if cond="'::Temp.pt[countdown]' = ''">
+                                 <assign location="Temp.sweep_new[::Temp.pt[peer_id]]" expr="240"/>
+                                 <else/>
+                                 <assign location="Temp.sweep_new[::Temp.pt[peer_id]]" expr="::(::Temp.pt[countdown] - 1)"/>
+                             </if>
+                         </if>
+                     </foreach>
+                     <foreach array="Temp.sweep_new" item="Temp.sv" index="Temp.sidx">
+                         <if cond="::Temp.sv ≦ 0">
+                             <log label="PushToken" expr="Push token expired: ::Temp.sidx"/>
+                             <assign location="RelayServer.push_tokens[::Temp.sidx]"/>
+                             <else/>
+                             <assign location="RelayServer.push_tokens[::Temp.sidx][countdown]" expr="::Temp.sv"/>
+                         </if>
+                     </foreach>
+                <!-- Daily offline mailbox sweep: 1440 ticks x 60s = 24h. The SQLite
+                     timestamps stay authoritative across restarts; startup also purges. -->
+                <assign location="RelayServer.mail_sweep_ticks" expr="::(::RelayServer.mail_sweep_ticks + 1)"/>
+                <if cond="::RelayServer.mail_sweep_ticks &gt;= 1440">
+                    <assign location="RelayServer.mail_sweep_ticks" expr="0"/>
+                    <send event="Storage.CallStoredProc">
+                        <param name="spName" expr="SP_DeleteExpiredOfflineMails"/>
+                        <param name="target" expr="RelayServer.db_result.SP_DeleteExpiredOfflineMails"/>
+                        <param name="done_message" expr="Storage.DeleteExpiredOfflineMails.Done"/>
+                    </send>
+                </if>
+            </transition>
+                 <!-- Offline push evaluation (RideRequest only): runs here because
+                      only the singleton sees live push_tokens/clients models -->
+                 <transition type="internal" event="Relay.EvalPush">
+                     <assign location="Temp.push_cos" expr="1 - (::Relay.EvalPush.passenger_lat * 0.01745329 * ::Relay.EvalPush.passenger_lat * 0.01745329 / 2) + (::Relay.EvalPush.passenger_lat * 0.01745329 * ::Relay.EvalPush.passenger_lat * 0.01745329 * ::Relay.EvalPush.passenger_lat * 0.01745329 * ::Relay.EvalPush.passenger_lat * 0.01745329 / 24)"/>
+                     <foreach array="RelayServer.push_tokens" item="Temp.pt" index="Temp.ptidx">
+                         <if cond="'::Temp.pt[token]' != '' &amp;&amp; ::Temp.pt[offline] != false">
+                             <if cond="abs((::Temp.pt[latitude] - ::Relay.EvalPush.passenger_lat) * 111) &lt; (::Temp.pt[radar_range] * 2)">
+                                 <if cond="abs((::Temp.pt[longitude] - ::Relay.EvalPush.passenger_lng) * ::Temp.push_cos * 111) &lt; (::Temp.pt[radar_range] * 2)">
+                                     <log label="PushNotify" expr="Offline driver ::Temp.pt[peer_id] matched request ::Relay.EvalPush.request_id, sending APNs push"/>
+                                     <assign location="Temp.push_lang" expr="::Temp.pt[language]"/>
+                                     <if cond="'::RelayServer.Language[::Temp.push_lang][push_ride]' = ''">
+                                         <assign location="Temp.push_lang" expr="'en-US'"/>
+                                     </if>
+                                     <assign location="Temp.push_title" expr="::RelayServer.Language[::Temp.push_lang][push_ride][title]"/>
+                                     <assign location="Temp.push_pre" expr="::RelayServer.Language[::Temp.push_lang][push_ride][pre]"/>
+                                     <assign location="Temp.push_mid" expr="::RelayServer.Language[::Temp.push_lang][push_ride][mid]"/>
+                                     <assign location="Temp.push_body" expr="::Temp.push_pre::Relay.EvalPush.from_address::Temp.push_mid::Relay.EvalPush.to_address"/>
+                                                                           <assign location="Temp.apns_mock" expr="false"/>
+                                      <if cond="'::RelayServer.Private.const' != ''">
+                                          <if cond="::RelayServer.Private.const[APNS_MOCK] == true">
+                                              <assign location="Temp.apns_mock" expr="true"/>
+                                          </if>
+                                      </if>
+                                      <if cond="::Temp.apns_mock == true">
+                                          <log label="APNsMock" expr="peer=::Temp.pt[peer_id] title=::Temp.push_title"/>
+                                          <else/>
+    <send event="APNsPush.Send">
+                                             <param name="token" expr="::Temp.pt[token]"/>
+                                             <param name="peerId" expr="::Temp.pt[peer_id]"/>
+                                             <param name="title" expr="::Temp.push_title"/>
+                                             <param name="content" expr="::Temp.push_body"/>
+                                             <param name="keyId" expr="::RelayServer.Global.const[apns_key_id]"/>
+                                             <param name="teamId" expr="::RelayServer.Global.const[apns_team_id]"/>
+                                             <param name="topic" expr="::RelayServer.Global.const[apns_topic]"/>
+                                             <param name="p8path" expr="::RelayServer.Global.const[apns_p8_path]"/>
+                                         </send>
+                                      </if>
+                                 </if>
+                             </if>
+                         </if>
+                     </foreach>
+                 </transition>
+                 <!-- R1: Client Deregistration — clear mapping only when this session owns the peer.
+                      Preserve the driver pricing snapshot in driver_snapshots (4h retention per
+                      product_spec §8.6) so Relay.RideQuery can still be answered via ghost bidding
+                      after the TCP connection drops. -->
+                 <transition type="internal" event="Relay.DeregisterClient" cond="::RelayServer.clients[].length ＞ 0 &amp;&amp; '::RelayServer.clients[::Relay.DeregisterClient.peer_id]' ≠ ''">
+                     <log label="R1" expr="Deregister: ::Relay.DeregisterClient.peer_id (owner=::RelayServer.clients[::Relay.DeregisterClient.peer_id][target_uuid] self=::Relay.DeregisterClient.child_uuid)"/>
+                     <if cond="'::Relay.DeregisterClient.child_uuid' != '' &amp;&amp; ::RelayServer.clients[::Relay.DeregisterClient.peer_id][target_uuid] == ::Relay.DeregisterClient.child_uuid">
+                         <!-- Promote online client entry to offline ghost snapshot tier -->
+                         <if cond="::RelayServer.clients[::Relay.DeregisterClient.peer_id][is_driver] == true">
+                             <assign location="RelayServer.driver_snapshots[::Relay.DeregisterClient.peer_id]" expr="::RelayServer.clients[::Relay.DeregisterClient.peer_id]"/>
+                             <assign location="RelayServer.driver_snapshots[::Relay.DeregisterClient.peer_id][offline]" expr="true"/>
+                             <assign location="RelayServer.driver_snapshots[::Relay.DeregisterClient.peer_id][offline_countdown]" expr="240"/>
+                             <!-- Strip connection-scoped fields so a later restore cannot resurrect a dead child uuid -->
+                             <assign location="RelayServer.driver_snapshots[::Relay.DeregisterClient.peer_id][target_uuid]"/>
+                             <assign location="RelayServer.snapshot_keys[]" expr="::Relay.DeregisterClient.peer_id"/>
+                             <!-- Remove from online driver registry -->
+                             <assign location="RelayServer.driver_clients[::Relay.DeregisterClient.peer_id]"/>
+                             <log label="GhostSnapshot" expr="Preserved driver snapshot for ::Relay.DeregisterClient.peer_id (offline_countdown=240)"/>
+                         </if>
+                         <assign location="RelayServer.clients[::Relay.DeregisterClient.peer_id]"/>
+                         <assign location="RelayServer.pending_passengers[::Relay.DeregisterClient.peer_id]"/>
+                         <!-- Mark push entry offline (flat flag; EvalPush must not cross-read clients) -->
+                         <if cond="'::RelayServer.push_tokens[::Relay.DeregisterClient.peer_id]' != ''">
+                             <assign location="RelayServer.push_tokens[::Relay.DeregisterClient.peer_id][offline]" expr="true"/>
+                         </if>
+                     </if>
+                 </transition>
+                 <!-- AskUUID — UUID lookup or broadcast client list -->
+                 <transition type="internal" event="Relay.AskUUID">
+                     <log label="AskUUID" expr="Received: peer_id=::Relay.AskUUID.peer_id peer_ids_len=::Relay.AskUUID.peer_ids[].length child=::Relay.AskUUID.child_uuid"/>
+                     <if cond="::Relay.AskUUID.peer_ids[].length &gt; 0">
+                         <!-- Multi-peer lookup -->
+                         <log label="AskUUID" expr="multi: count=::Relay.AskUUID.peer_ids[].length"/>
+                         <assign location="Temp.mappings" expr="[]"/>
+                         <foreach array="Relay.AskUUID.peer_ids" item="Temp.ask_uuid_peer" index="Temp.ask_uuid_idx">
+                             <!-- Copy only UUIDMapping-defined fields so mRNA pack succeeds -->
+                             <assign location="Temp.mapping" expr="{}"/>
+                             <assign location="Temp.mapping[peer_id]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][peer_id]"/>
+                             <assign location="Temp.mapping[target_uuid]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][target_uuid]"/>
+                             <assign location="Temp.mapping[latitude]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][latitude]"/>
+                             <assign location="Temp.mapping[longitude]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][longitude]"/>
+                             <assign location="Temp.mapping[radar_range]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][radar_range]"/>
+                             <assign location="Temp.mapping[is_driver]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][is_driver]"/>
+                             <assign location="Temp.mapping[base_fare]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][base_fare]"/>
+                             <assign location="Temp.mapping[price_per_km]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][price_per_km]"/>
+                             <assign location="Temp.mapping[trust_discount]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][trust_discount]"/>
+                             <assign location="Temp.mapping[driver_credit]" expr="::RelayServer.clients[::Temp.ask_uuid_peer][driver_credit]"/>
+                             <assign location="Temp.mappings[]" expr="::Temp.mapping"/>
+                         </foreach>
+                         <assign location="Relay.UUIDReply.peer_id" expr="''"/>
+                         <assign location="Relay.UUIDReply.target_uuid" expr="''"/>
+                         <assign location="Relay.UUIDReply.mappings" expr="::Temp.mappings"/>
+                         <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.UUIDReply", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                         <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.UUIDReply'"/>
+                         <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.AskUUID.child_uuid"/>
+                         <send event="Bio.Cell.ForwardEvent"/>
+                         <elseif cond="'::Relay.AskUUID.peer_id' != ''"/>
+                         <!-- Single peer lookup -->
+                         <log label="AskUUID" expr="single: ::Relay.AskUUID.peer_id -> ::RelayServer.clients[::Relay.AskUUID.peer_id]"/>
+                         <assign location="Relay.UUIDReply.peer_id" expr="::Relay.AskUUID.peer_id"/>
+                         <assign location="Relay.UUIDReply.target_uuid" expr="::RelayServer.clients[::Relay.AskUUID.peer_id][target_uuid]"/>
+                         <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.UUIDReply", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                         <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.UUIDReply'"/>
+                         <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.AskUUID.child_uuid"/>
+                         <send event="Bio.Cell.ForwardEvent"/>
+                         <else/>
+                         <!-- Broadcast: return all online drivers + offline ghost snapshots (within 4h retention),
+                              child filters locally via LBS and performs ghost bidding for offline drivers.
+                              Online clients[] contains passengers too; driver_clients[] is driver-only for fast sweep. -->
+                         <log label="Broadcast" expr="BROADCAST BRANCH ENTERED. online_drivers=::RelayServer.driver_clients[].length, ghost_snapshots=::RelayServer.driver_snapshots[].length"/>
+                         <assign location="Temp.mappings" expr="[]"/>
+                         <foreach array="RelayServer.driver_clients" item="Temp.client" index="Temp.cidx">
+                             <!-- Copy only UUIDMapping-defined fields so mRNA pack succeeds -->
+                             <!--
+                             <assign location="Temp.mapping" expr="{}"/>
+                             <assign location="Temp.mapping[peer_id]" expr="::Temp.client[peer_id]"/>
+                             <assign location="Temp.mapping[target_uuid]" expr="::Temp.client[target_uuid]"/>
+                             <assign location="Temp.mapping[latitude]" expr="::Temp.client[latitude]"/>
+                             <assign location="Temp.mapping[longitude]" expr="::Temp.client[longitude]"/>
+                             <assign location="Temp.mapping[radar_range]" expr="::Temp.client[radar_range]"/>
+                             <assign location="Temp.mapping[is_driver]" expr="::Temp.client[is_driver]"/>
+                             <assign location="Temp.mapping[base_fare]" expr="::Temp.client[base_fare]"/>
+                             <assign location="Temp.mapping[price_per_km]" expr="::Temp.client[price_per_km]"/>
+                             <assign location="Temp.mapping[trust_discount]" expr="::Temp.client[trust_discount]"/>
+                             <assign location="Temp.mapping[driver_credit]" expr="::Temp.client[driver_credit]"/>
+                             <assign location="Temp.mappings[]" expr="::Temp.mapping"/>
+                             -->
+                            <assign location="Temp.mappings[][*]" expr="::Temp.client[*]"/>
+                         </foreach>
+                         <!-- Append offline ghost snapshots (no active TCP connection, target_uuid empty) -->
+                         <foreach array="RelayServer.driver_snapshots" item="Temp.ds" index="Temp.dsidx">
+                             <if cond="'::Temp.ds[offline_countdown]' != '' &amp;&amp; ::Temp.ds[offline_countdown] &gt; 0 &amp;&amp; ::Temp.ds[is_driver] == true">
+                                <!--
+                                 <assign location="Temp.mapping" expr="{}"/>
+                                 <assign location="Temp.mapping[peer_id]" expr="::Temp.ds[peer_id]"/>
+                                 <assign location="Temp.mapping[target_uuid]" expr="''"/>
+                                 <assign location="Temp.mapping[latitude]" expr="::Temp.ds[latitude]"/>
+                                 <assign location="Temp.mapping[longitude]" expr="::Temp.ds[longitude]"/>
+                                 <assign location="Temp.mapping[radar_range]" expr="::Temp.ds[radar_range]"/>
+                                 <assign location="Temp.mapping[is_driver]" expr="::Temp.ds[is_driver]"/>
+                                 <assign location="Temp.mapping[base_fare]" expr="::Temp.ds[base_fare]"/>
+                                 <assign location="Temp.mapping[price_per_km]" expr="::Temp.ds[price_per_km]"/>
+                                 <assign location="Temp.mapping[trust_discount]" expr="::Temp.ds[trust_discount]"/>
+                                 <assign location="Temp.mapping[driver_credit]" expr="::Temp.ds[driver_credit]"/>
+                                 <assign location="Temp.mappings[]" expr="::Temp.mapping"/>
+                                 -->
+                                 <log label="BroadcastDBG" expr="ghost ds pushed=::Temp.ds"/>
+                                 <assign location="Temp.ds[target_uuid]" expr="''"/>
+                                 <assign location="Temp.mappings[][*]" expr="::Temp.ds[*]"/>
+                             </if>
+                         </foreach>
+                         <assign location="Relay.UUIDReply.peer_id" expr="''"/>
+                         <assign location="Relay.UUIDReply.target_uuid" expr="''"/>
+                         <log label="BroadcastDBG" expr="mappings final=::Temp.mappings"/>
+                         <assign location="Relay.UUIDReply.mappings" expr="::Temp.mappings"/>
+                         <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.UUIDReply", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                         <assign location="Bio.Cell.ForwardEvent.name" expr="Relay.UUIDReply"/>
+                         <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Relay.AskUUID.child_uuid"/>
+                         <send event="Bio.Cell.ForwardEvent"/>
+                     </if>
+                 </transition>
+                 <!-- UpdateLocation — store client location and radar_range -->
+                 <transition type="internal" event="Relay.UpdateLocation" cond="'::Relay.UpdateLocation.peer_id' != ''">
+                     <if cond="'::RelayServer.clients[::Relay.UpdateLocation.peer_id]' = ''">
+                         <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id]" expr="{}"/>
+                     </if>
+                     <!-- Restore offline ghost snapshot on reconnect so pricing data is not lost -->
+                     <if cond="'::RelayServer.driver_snapshots[::Relay.UpdateLocation.peer_id]' != ''">
+                         <assign location="Temp.keep_uuid" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id][target_uuid]"/>
+                         <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][*]" expr="::RelayServer.driver_snapshots[::Relay.UpdateLocation.peer_id][*]"/>
+                         <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][target_uuid]" expr="::Temp.keep_uuid"/>
+                         <assign location="RelayServer.driver_snapshots[::Relay.UpdateLocation.peer_id]"/>
+                         <log label="GhostSnapshot" expr="Restored driver snapshot for ::Relay.UpdateLocation.peer_id on reconnect"/>
+                     </if>
+
+                     <!-- Backup current lat/lng in case incoming location has lat=0 (prevents zero-wipe) -->
+                     <assign location="Temp.prev_lat" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id][latitude]"/>
+                     <assign location="Temp.prev_lng" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id][longitude]"/>
+                     <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][*]" expr="::Relay.UpdateLocation.*"/>
+                     <if cond="::Relay.UpdateLocation.latitude == 0 &amp;&amp; '::Temp.prev_lat' != '' &amp;&amp; ::Temp.prev_lat != 0">
+                         <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][latitude]" expr="::Temp.prev_lat"/>
+                         <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][longitude]" expr="::Temp.prev_lng"/>
+                         <log label="UpdateLocation" expr="Preserved valid coordinates for  ::Relay.UpdateLocation.peer_id  lat= ::Temp.prev_lat  lng= ::Temp.prev_lng"/>
+                     </if>
+                     <assign location="RelayServer.clients[::Relay.UpdateLocation.peer_id][offline]" expr="false"/>
+                     <log label="UpdateLocation" expr="RelayServer.clients[::Relay.UpdateLocation.peer_id]= ::RelayServer.clients[::Relay.UpdateLocation.peer_id]"/>
+                     <!-- PushToken store: survives disconnect (clients[] does not).
+                          240 PeerMonitor ticks x 60s = 4h retention per product_spec §8.6 -->
+                     <if cond="'::Relay.UpdateLocation.apns_token' != ''">
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id]" expr="{}"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][peer_id]" expr="::Relay.UpdateLocation.peer_id"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][token]" expr="::Relay.UpdateLocation.apns_token"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][latitude]" expr="::Relay.UpdateLocation.latitude"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][longitude]" expr="::Relay.UpdateLocation.longitude"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][radar_range]" expr="::Relay.UpdateLocation.radar_range"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][language]" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id][language]"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][offline]" expr="false"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][countdown]" expr="240"/>
+                         <log label="PushToken" expr="Stored push token for ::Relay.UpdateLocation.peer_id total=::RelayServer.push_tokens[].length"/>
+                     <else/>
+                     <if cond="'::RelayServer.push_tokens[::Relay.UpdateLocation.peer_id]' != '' &amp;&amp; ::Relay.UpdateLocation.latitude != 0">
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][latitude]" expr="::Relay.UpdateLocation.latitude"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][longitude]" expr="::Relay.UpdateLocation.longitude"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][radar_range]" expr="::Relay.UpdateLocation.radar_range"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][offline]" expr="false"/>
+                         <assign location="RelayServer.push_tokens[::Relay.UpdateLocation.peer_id][countdown]" expr="240"/>
+                     </if>
+                     </if>
+                     <!-- Plan B: active push — when a driver's snapshot updates, push a fresh ghost bid to waiting passengers -->
+                     <if cond="::Relay.UpdateLocation.is_driver == true &amp;&amp; ::RelayServer.pending_passengers[].length &gt; 0">
+                         <log label="GhostBidPush" expr="Driver ::Relay.UpdateLocation.peer_id updated snapshot; pushing quote to ::RelayServer.pending_passengers[].length pending passenger(s)"/>
+                         <foreach array="RelayServer.pending_passengers" item="Temp.pp" index="Temp.ppidx">
+                             <if cond="'::Temp.ppidx' != '::Relay.UpdateLocation.peer_id'">
+                                 <assign location="Ride.RidePriceResponse.sender_id" expr="::Relay.UpdateLocation.peer_id"/>
+                                 <assign location="Ride.RidePriceResponse.base_fare" expr="::(::RelayServer.clients[::Relay.UpdateLocation.peer_id][base_fare] &gt; 0 ? ::RelayServer.clients[::Relay.UpdateLocation.peer_id][base_fare] : 100)"/>
+                                 <assign location="Ride.RidePriceResponse.price_per_km" expr="::(::RelayServer.clients[::Relay.UpdateLocation.peer_id][price_per_km] &gt; 0 ? ::RelayServer.clients[::Relay.UpdateLocation.peer_id][price_per_km] : 20)"/>
+                                 <assign location="Ride.RidePriceResponse.trust_discount" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id][trust_discount]"/>
+                                 <assign location="Ride.RidePriceResponse.driver_credit" expr="::(::RelayServer.clients[::Relay.UpdateLocation.peer_id][driver_credit] &gt; 0 ? ::RelayServer.clients[::Relay.UpdateLocation.peer_id][driver_credit] : 100)"/>
+                                 <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.RidePriceResponse", "target_model_name": "Relay.S2C.PlaintextBroadcast.payload"})</script>
+                                 <assign location="Relay.S2C.PlaintextBroadcast.inner_type" expr="'Ride.RidePriceResponse'"/>
+                                 <assign location="Relay.S2C.PlaintextBroadcast.sender" expr="::Relay.UpdateLocation.peer_id"/>
+                                 <script>Bio.Chromosome.ComposeMessage({"message_name": "Relay.S2C.PlaintextBroadcast", "target_model_name": "Bio.Cell.ForwardEvent.payload"})</script>
+                                 <assign location="Bio.Cell.ForwardEvent.name" expr="'Relay.S2C.PlaintextBroadcast'"/>
+                                 <assign location="Bio.Cell.ForwardEvent.uuid" expr="::Temp.pp[child_uuid]"/>
+                                 <send event="Bio.Cell.ForwardEvent"/>
+                                 <log label="GhostBidPush" expr="Sent push to ::Temp.ppidx via child ::Temp.pp[child_uuid]"/>
+                             </if>
+                         </foreach>
+                     </if>
+                      <!-- Maintain online driver-only registry for fast LBS broadcast -->
+                      <if cond="::Relay.UpdateLocation.is_driver == true">
+                          <assign location="RelayServer.driver_clients[::Relay.UpdateLocation.peer_id]" expr="::RelayServer.clients[::Relay.UpdateLocation.peer_id]"/>
+                          <assign location="RelayServer.driver_clients[::Relay.UpdateLocation.peer_id][offline]" expr="false"/>
+                          <assign location="RelayServer.driver_clients[::Relay.UpdateLocation.peer_id][offline_countdown]" expr="''"/>
+                      </if>
+                  </transition>
+            </state>
+
+            <!-- PeerMonitor: sweep on each periodic tick (singleton owns the models) -->
+            <transition type="internal" event="Timer.Timeout.PeerMonitor">
+                <!-- Stale heartbeat sweep (clients_keys[] is the iteration list; keys are peer_ids) -->
+                <assign location="Temp.zombies" expr="[]"/>
+                <foreach array="RelayServer.clients_keys" item="Temp.ck" index="Temp.ckidx">
+                    <if cond="'::RelayServer.clients[::Temp.ck]' != ''">
+                        <if cond="'::RelayServer.clients[::Temp.ck][heartbeat_countdown]' = ''">
+                            <assign location="RelayServer.clients[::Temp.ck][heartbeat_countdown]" expr="20"/>
+                        <else/>
+                            <assign location="RelayServer.clients[::Temp.ck][heartbeat_countdown]" expr="::(::RelayServer.clients[::Temp.ck][heartbeat_countdown] - 1)"/>
+                            <if cond="::RelayServer.clients[::Temp.ck][heartbeat_countdown] ≦ 0">
+                                <log label="PeerMonitor" expr="Stale client detected: ::Temp.ck"/>
+                                <if cond="::RelayServer.clients[::Temp.ck][is_driver] == true">
+                                    <if cond="'::RelayServer.driver_snapshots[::Temp.ck]' == ''">
+                                        <assign location="RelayServer.driver_snapshots[::Temp.ck]" expr="::RelayServer.clients[::Temp.ck]"/>
+                                        <assign location="RelayServer.driver_snapshots[::Temp.ck][offline]" expr="true"/>
+                                        <assign location="RelayServer.driver_snapshots[::Temp.ck][offline_countdown]" expr="240"/>
+                                        <assign location="RelayServer.driver_snapshots[::Temp.ck][target_uuid]"/>
+                                        <assign location="RelayServer.snapshot_keys[]" expr="::Temp.ck"/>
+                                    <else/>
+                                        <assign location="RelayServer.driver_snapshots[::Temp.ck][offline]" expr="true"/>
+                                    </if>
+                                    <if cond="'::RelayServer.push_tokens[::Temp.ck]' != ''">
+                                        <assign location="RelayServer.push_tokens[::Temp.ck][offline]" expr="true"/>
+                                    </if>
+                                </if>
+                                <assign location="Temp.zombies[]" expr="::Temp.ck"/>
+                            </if>
+                        </if>
+                    </if>
+                </foreach>
+                <foreach array="Temp.zombies" item="Temp.zk" index="Temp.zidx">
+                    <if cond="'::RelayServer.clients[::Temp.zk]' ≠ ''">
+                        <log label="PeerMonitor" expr="Force disconnecting stale client: ::Temp.zk"/>
+                        <assign location="Bio.Cell.ForwardEvent.name" expr="'ForceDisconnect'"/>
+                        <assign location="Bio.Cell.ForwardEvent.uuid" expr="::RelayServer.clients[::Temp.zk][target_uuid]"/>
+                        <send event="Bio.Cell.ForwardEvent"/>
+                        <assign location="RelayServer.clients[::Temp.zk]"/>
+                        <assign location="RelayServer.driver_clients[::Temp.zk]"/>
+                    </if>
+                </foreach>
+                <assign location="RelayServer.clients_keys_new" expr="[]"/>
+                <foreach array="RelayServer.clients_keys" item="Temp.rc" index="Temp.rcidx">
+                    <if cond="'::RelayServer.clients[::Temp.rc]' != ''">
+                        <assign location="RelayServer.clients_keys_new[]" expr="::Temp.rc"/>
+                    </if>
+                </foreach>
+                <assign location="RelayServer.clients_keys" expr="::RelayServer.clients_keys_new"/>
+                <!-- Plan B: expire pending-query registrations after their countdown reaches 0 -->
+                <assign location="RelayServer.pending_keys_new" expr="[]"/>
+                <foreach array="RelayServer.pending_keys" item="Temp.pkey" index="Temp.pkidx">
+                    <if cond="'::RelayServer.pending_passengers[::Temp.pkey]' != ''">
+                        <if cond="'::RelayServer.pending_passengers[::Temp.pkey][countdown]' = ''">
+                            <assign location="RelayServer.pending_passengers[::Temp.pkey][countdown]" expr="5"/>
+                        </if>
+                        <assign location="RelayServer.pending_passengers[::Temp.pkey][countdown]" expr="::(::RelayServer.pending_passengers[::Temp.pkey][countdown] - 1)"/>
+                        <if cond="::RelayServer.pending_passengers[::Temp.pkey][countdown] ≦ 0">
+                            <log label="PeerMonitor" expr="Pending query expired: ::Temp.pkey"/>
+                            <assign location="RelayServer.pending_passengers[::Temp.pkey]"/>
+                            <else/>
+                            <assign location="RelayServer.pending_keys_new[]" expr="::Temp.pkey"/>
+                        </if>
+                    </if>
+                </foreach>
+                <assign location="RelayServer.pending_keys" expr="::RelayServer.pending_keys_new"/>
+                <!-- Plan C: expire offline ghost snapshots after 4h (240 ticks x 60s = 4h per product_spec §8.6) -->
+                <assign location="RelayServer.snapshot_keys_new" expr="[]"/>
+                <foreach array="RelayServer.snapshot_keys" item="Temp.skey" index="Temp.skidx">
+                    <if cond="'::RelayServer.driver_snapshots[::Temp.skey]' != ''">
+                        <if cond="'::RelayServer.driver_snapshots[::Temp.skey][offline_countdown]' = ''">
+                            <assign location="RelayServer.driver_snapshots[::Temp.skey][offline_countdown]" expr="5"/>
+                        </if>
+                        <assign location="RelayServer.driver_snapshots[::Temp.skey][offline_countdown]" expr="::(::RelayServer.driver_snapshots[::Temp.skey][offline_countdown] - 1)"/>
+                        <if cond="::RelayServer.driver_snapshots[::Temp.skey][offline_countdown] ≦ 0">
+                            <assign location="RelayServer.driver_snapshots[::Temp.skey]"/>
+                            <log label="PeerMonitor" expr="Ghost snapshot expired: peer_id=::Temp.skey snapshots_remaining=::RelayServer.driver_snapshots[].length"/>
+                            <else/>
+                            <assign location="RelayServer.snapshot_keys_new[]" expr="::Temp.skey"/>
+                        </if>
+                    </if>
+                </foreach>
+                <assign location="RelayServer.snapshot_keys" expr="::RelayServer.snapshot_keys_new"/>
+                <!-- Plan D: expire active RideRequest orders after 5 min (5 ticks x 60s) -->
+                <assign location="Temp.valid_orders" expr="[]"/>
+                <foreach array="RelayServer.active_orders" item="Temp.ao" index="Temp.aoidx">
+                    <if cond="'::Temp.ao[countdown]' == ''">
+                        <assign location="Temp.ao[countdown]" expr="5"/>
+                    </if>
+                    <assign location="Temp.ao[countdown]" expr="::(::Temp.ao[countdown] - 1)"/>
+                    <if cond="::Temp.ao[countdown] ≦ 0">
+                        <log label="PeerMonitor" expr="Expiring stale active order: ::Temp.ao[request_id] from ::Temp.ao[sender]"/>
+                    </if>
+                    <if cond="::Temp.ao[countdown] &gt; 0">
+                        <assign location="Temp.ao_copy" expr="{}"/>
+                        <assign location="Temp.ao_copy[*]" expr="::Temp.ao[*]"/>
+                        <assign location="Temp.valid_orders[]" expr="::Temp.ao_copy"/>
+                    </if>
+                </foreach>
+                <assign location="RelayServer.active_orders" expr="::Temp.valid_orders"/>
+            </transition>
+            <transition type="external" event="Bio.Cell.Destroyed" target="Final_1"/>
+        </state>
+        <final id="Final_1">
+            <qt:editorinfo geometry="929.46;141.50;-20;-20;40;40" scenegeometry="929.46;141.50;909.46;121.50;40;40"/>
+        </final>
+</scxml>

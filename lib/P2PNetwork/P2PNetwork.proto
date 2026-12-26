@@ -1,0 +1,84 @@
+syntax = "proto3";
+package P2PNetwork;
+
+message SetKey
+{
+    string peer_id = 1;
+    string aes_key = 2;
+}
+
+message LoadKeys
+{
+    message KeyEntry {
+        string peer_id = 1;
+        string aes_key = 2;
+    }
+    repeated KeyEntry keys = 1;
+}
+
+message SendSecure
+{
+    string target_id = 1;
+    bytes payload = 2;
+    string payload_type = 3;    // e.g. "Safety.Alert", "Safety.Tracking"
+}
+
+message SendPlaintext
+{
+    string target_id = 1;
+    bytes payload = 2;
+    string payload_type = 3;
+}
+
+message BroadcastPlaintext
+{
+    bytes payload = 1;
+    string payload_type = 2;
+}
+
+message BroadcastSecure
+{
+    bytes payload = 1;
+    string payload_type = 2;    // e.g. "Safety.Alert"
+}
+
+message BroadcastComplete
+{
+}
+
+message MessageReceived
+{
+    string sender = 1;
+    bytes payload = 2;
+    string payload_type = 3;    // e.g. "Safety.Alert", "Safety.Tracking"
+}
+message Ready
+{
+}
+
+message Handshake
+{
+    message Start
+    {
+        string target_id = 1;
+        string peer_id = 2;
+    }
+}
+
+message KeyExchange
+{
+    message Init
+    {
+        string sender_id = 1;
+        bytes public_key = 2;
+    }
+    message Response
+    {
+        string sender_id = 1;
+        bytes public_key = 2;
+    }
+    message Complete
+    {
+        string peer_id = 1;
+    }
+}

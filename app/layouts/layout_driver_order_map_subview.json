@@ -1,0 +1,26 @@
+{
+    "layout": [
+        {
+            "id": "app_main_container",
+            "items": [
+                {
+                    "id": "app_map",
+                    "component": "LeafletMap",
+                    "invisible": "::(::RideP2P.User.role == 'visitor')",
+                    "style": "position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;",
+                    "map": {
+                        "enable_click": "::RideP2P.LayoutTemplate.mapSelectionActive",
+                        "center": "::(::RideP2P.LayoutTemplate.mapCenter)",
+                        "no_auto_fit_bounds": "::RideP2P.LayoutTemplate.mapNoAutoFitBounds",
+                        "markers": "::(::RideP2P.LayoutTemplate.mapMarkers)",
+                        "polyline": {
+                            "points": "::(::RideP2P.LayoutTemplate.mapPolyline)",
+                            "color": "#3b82f6",
+                            "width": 3
+                        }
+                    }
+                }
+            ]
+        }
+    ]
+}

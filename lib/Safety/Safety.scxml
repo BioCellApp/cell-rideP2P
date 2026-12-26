@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml"
+    xmlns:ears="http://antigravity.ai/ears"
+    xmlns:qt="http://www.qt.io/2015/02/scxml-ext"
+    xmlns:cell="http://antigravity.ai/cell" version="1.0" name="Safety" binding="early" initial="Init">
+    <cell:editorinfo viewport="616.05;-14.65;0.4999"/>
+    <state id="Init">
+        <cell:editorinfo geometry="216.00;150.00;-20;-20;220;70"/>
+        <onentry>
+            <script>Bio.Chromosome.AddProto({"filename":"../Ride/Ride.proto"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"../Relay/Relay.proto"})</script>
+            <script>Bio.Chromosome.AddProto({"filename":"../P2PNetwork/P2PNetwork.proto"})</script>
+        </onentry>
+        <transition target="Active" type="external"/>
+    </state>
+    <state id="Active">
+        <cell:editorinfo geometry="150.00;470.00;-20;-20;352;292"/>
+        <transition event="TCPsocket.Connect.Error" type="internal">
+            <log label="Safety" expr="Relay connection error. Potential ban or hopping limit reached."/>
+        </transition>
+        <transition event="Ride.TriggerAlert">
+            <assign location="Ride.SafetyAlert.sender" expr="::Ride.TriggerAlert.sender"/>
+            <assign location="Ride.SafetyAlert.timestamp" expr="::Ride.TriggerAlert.timestamp"/>
+            <assign location="Ride.SafetyAlert.pickup_lat" expr="::Ride.TriggerAlert.pickup_lat"/>
+            <assign location="Ride.SafetyAlert.pickup_lng" expr="::Ride.TriggerAlert.pickup_lng"/>
+            <assign location="Ride.SafetyAlert.dest_lat" expr="::Ride.TriggerAlert.dest_lat"/>
+            <assign location="Ride.SafetyAlert.dest_lng" expr="::Ride.TriggerAlert.dest_lng"/>
+            <assign location="Ride.SafetyAlert.level" expr="::Ride.TriggerAlert.level"/>
+            <script>Bio.Chromosome.ComposeMessage({"message_name": "Ride.SafetyAlert", "target_model_name": "Safety.alert_payload"})</script>
+            <assign location="Safety.payload_type" expr="Ride.SafetyAlert"/>
+            <send event="P2PNetwork.BroadcastSecure">
+                <param name="payload" expr="::Safety.alert_payload"/>
+                <param name="payload_type" expr="::Safety.payload_type"/>
+            </send>
+            <send event="Ride.TriggerAlertSent"/>
+        </transition>
+        <transition event="Ride.Received.SafetyAlert">
+            <assign location="Ride.SafetyAlert.sender" expr="::Ride.Received.SafetyAlert.sender"/>
+            <assign location="Ride.SafetyAlert.timestamp" expr="::Ride.Received.SafetyAlert.timestamp"/>
+            <assign location="Ride.SafetyAlert.pickup_lat" expr="::Ride.Received.SafetyAlert.pickup_lat"/>
+            <assign location="Ride.SafetyAlert.pickup_lng" expr="::Ride.Received.SafetyAlert.pickup_lng"/>
+            <assign location="Ride.SafetyAlert.dest_lat" expr="::Ride.Received.SafetyAlert.dest_lat"/>
+            <assign location="Ride.SafetyAlert.dest_lng" expr="::Ride.Received.SafetyAlert.dest_lng"/>
+            <assign location="Ride.SafetyAlert.level" expr="::Ride.Received.SafetyAlert.level"/>
+            <log label="Safety" expr="Received Ride.SafetyAlert from ::Ride.SafetyAlert.sender, level=::Ride.SafetyAlert.level"/>
+            <send event="Ride.SafetyAlert"/>
+        </transition>
+        <transition event="Ride.Received.Tracking">
+            <assign location="Ride.Tracking.sender" expr="::Ride.Received.Tracking.sender"/>
+            <assign location="Ride.Tracking.timestamp" expr="::Ride.Received.Tracking.timestamp"/>
+            <assign location="Ride.Tracking.lat" expr="::Ride.Received.Tracking.lat"/>
+            <assign location="Ride.Tracking.lng" expr="::Ride.Received.Tracking.lng"/>
+            <log label="Safety" expr="Received Ride.Tracking from ::Ride.Tracking.sender, lat=::Ride.Tracking.lat lng=::Ride.Tracking.lng"/>
+            <send event="Ride.Tracking">
+                <param name="sender" expr="::Ride.Tracking.sender"/>
+                <param name="timestamp" expr="::Ride.Tracking.timestamp"/>
+                <param name="lat" expr="::Ride.Tracking.lat"/>
+                <param name="lng" expr="::Ride.Tracking.lng"/>
+            </send>
+        </transition>
+        <transition event="Ride.CheckDistance" type="internal">
+            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="15"/>
+            <assign location="Temp.lat1" expr="::(::Ride.CheckDistance.lat1 * 3.141592653589793 / 180.0)"/>
+            <assign location="Temp.lat2" expr="::(::Ride.CheckDistance.lat2 * 3.141592653589793 / 180.0)"/>
+            <assign location="Temp.dlon" expr="::((::Ride.CheckDistance.lon2 - ::Ride.CheckDistance.lon1) * 3.141592653589793 / 180.0)"/>
+            <assign location="Temp.distance" expr="::(acos(sin(::Temp.lat1) * sin(::Temp.lat2) + cos(::Temp.lat1) * cos(::Temp.lat2) * cos(::Temp.dlon)) * 6371000.0)"/>
+            <assign location="Bio.Cell.Model.NumberWithDecimalCount" expr="0"/>
+            <log label="Safety" expr="Distance calculated: ::Temp.distance m"/>
+            <if cond="::Temp.distance &gt; 250.0">
+                <send event="Ride.DistanceExceeded">
+                    <param name="target" expr="::Ride.CheckDistance.target"/>
+                    <param name="distance_m" expr="::Temp.distance"/>
+                </send>
+                <send event="Ride.DistanceChecked">
+                    <param name="target" expr="::Ride.CheckDistance.target"/>
+                    <param name="distance_m" expr="::Temp.distance"/>
+                    <param name="allowed" expr="false"/>
+                </send>
+                <else/>
+                <send event="Ride.DistanceChecked">
+                    <param name="target" expr="::Ride.CheckDistance.target"/>
+                    <param name="distance_m" expr="::Temp.distance"/>
+                    <param name="allowed" expr="true"/>
+                </send>
+            </if>
+        </transition>
+        <transition event="Bio.Cell.Destroyed" target="Final_1" type="external"/>
+    </state>
+    <final id="Final_1">
+        <cell:editorinfo geometry="216.00;1287.00;-20;-20;220;70"/>
+    </final>
+</scxml>
