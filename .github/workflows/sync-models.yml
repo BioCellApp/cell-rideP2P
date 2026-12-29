@@ -1,0 +1,116 @@
+name: Sync AI Models Backup Mirror
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: models
+      RELEASE_TITLE: "RideP2P AI Models (Backup Mirror)"
+      VOICEPRINT_URL: "https://huggingface.co/Wespeaker/wespeaker-ecapa-tdnn512-LM/resolve/main/voxceleb_ECAPA512_LM.onnx"
+      VOICEPRINT_SIZE: "24861931"
+      VOICEPRINT_SHA256: "d71b85d9b48058ef68004f04f1b78acebefb9dfcf542e19b976a12a5ad1f10b0"
+      WHISPER_URL: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"
+      WHISPER_SIZE: "77691713"
+      WHISPER_SHA256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
+    steps:
+      - name: Download and verify upstream models
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/models
+          curl -fL --retry 3 -sS -o /tmp/models/voiceprint.onnx "$VOICEPRINT_URL"
+          curl -fL --retry 3 -sS -o /tmp/models/whisper_tiny.bin "$WHISPER_URL"
+
+          cat > /tmp/models/SHA256SUMS.txt <<EOF
+          ${VOICEPRINT_SHA256}  voiceprint.onnx
+          ${WHISPER_SHA256}  whisper_tiny.bin
+          EOF
+
+          (cd /tmp/models && sha256sum -c SHA256SUMS.txt)
+
+          vp_size="$(stat -c%s /tmp/models/voiceprint.onnx)"
+          wh_size="$(stat -c%s /tmp/models/whisper_tiny.bin)"
+          test "$vp_size" = "$VOICEPRINT_SIZE"
+          test "$wh_size" = "$WHISPER_SIZE"
+          echo "Verified voiceprint.onnx ($vp_size bytes) and whisper_tiny.bin ($wh_size bytes)"
+
+      - name: Prepare release notes
+        run: |
+          set -euo pipefail
+          cat > /tmp/models/release_notes.md <<EOF
+          This release is a **backup download mirror** for the official upstream HuggingFace models used by RideP2P. All files are unmodified, bit-for-bit identical copies verified by SHA-256.
+
+          此 Release 僅作為下列原版 HuggingFace 模型下載點的**備援下載點**，檔案與原版完全一致（已通過 SHA-256 校驗）。
+
+          | Asset | Original Download URL (Primary) | Size (bytes) | SHA-256 |
+          | --- | --- | ---: | --- |
+          | \`voiceprint.onnx\` | ${VOICEPRINT_URL} | ${VOICEPRINT_SIZE} | \`${VOICEPRINT_SHA256}\` |
+          | \`whisper_tiny.bin\` | ${WHISPER_URL} | ${WHISPER_SIZE} | \`${WHISPER_SHA256}\` |
+
+          ### Notes
+          - \`voiceprint.onnx\` is a backup copy of \`voxceleb_ECAPA512_LM.onnx\` from [Wespeaker/wespeaker-ecapa-tdnn512-LM](https://huggingface.co/Wespeaker/wespeaker-ecapa-tdnn512-LM).
+          - \`whisper_tiny.bin\` is a backup copy of \`ggml-tiny.bin\` from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp).
+          - \`SHA256SUMS.txt\` is included for integrity verification.
+          - RideP2P downloads from the original HuggingFace URLs first and automatically falls back to this release if unavailable.
+          - Please refer to each upstream repository for original model licensing terms.
+          EOF
+
+      - name: Create or clean release and upload assets
+        run: |
+          set -euo pipefail
+          RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq ".[] | select(.tag_name == \"${RELEASE_TAG}\") | .id" | head -n 1 || true)"
+
+          if [ -z "$RELEASE_ID" ]; then
+            echo "Creating draft release for tag ${RELEASE_TAG}..."
+            RELEASE_ID="$(jq -n \
+              --arg tag "$RELEASE_TAG" \
+              --arg name "$RELEASE_TITLE" \
+              --rawfile body /tmp/models/release_notes.md \
+              '{tag_name: $tag, target_commitish: "main", name: $name, body: $body, draft: true, make_latest: "false"}' \
+              | gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" --input - --jq '.id')"
+          else
+            echo "Updating existing release ${RELEASE_ID} for tag ${RELEASE_TAG}..."
+            jq -n \
+              --arg name "$RELEASE_TITLE" \
+              --rawfile body /tmp/models/release_notes.md \
+              '{name: $name, body: $body}' \
+              | gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --input - > /dev/null
+
+            ASSET_IDS="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" --jq '.[].id')"
+            for aid in $ASSET_IDS; do
+              echo "Deleting existing asset ${aid}..."
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${aid}" > /dev/null
+            done
+          fi
+
+          echo "Using release ID: ${RELEASE_ID}"
+
+          upload_asset() {
+            local file_name="$1"
+            local content_type="$2"
+            echo "Uploading ${file_name}..."
+            curl -f -sS -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: ${content_type}" \
+              --data-binary "@/tmp/models/${file_name}" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${file_name}" \
+              | jq '{name, size, state}'
+          }
+
+          upload_asset "voiceprint.onnx" "application/octet-stream"
+          upload_asset "whisper_tiny.bin" "application/octet-stream"
+          upload_asset "SHA256SUMS.txt" "text/plain"
+
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -F draft=false \
+            -f make_latest=false \
+            -f tag_name="${RELEASE_TAG}" \
+            | jq '{id, tag_name, draft, html_url}'
